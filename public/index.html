@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261126c";
+var APP_VERSION = "20261203a";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -1473,6 +1473,25 @@ const TXT_VC = {
   }
 };
 function _tvc(){ return TXT_VC[IMS_LANG] || TXT_VC.es; }
+/* [2026-12-03] Código duplicado en ranurado: si la V o la R de un código tiene MÁS de una línea (descripciones distintas), se avisa ANTES
+   y el usuario decide si se unen en un solo pendiente de VC (Aceptar) o se detiene para corregir el catálogo (Cancelar). */
+const TXT_VCDUP = {
+  es:{ t:'⚠️ CÓDIGO DUPLICADO', no:'No debería haber más de una línea por código en el ranurado.', une:'Los pendientes de VC de este código se juntan en uno solo.', q:'Aceptar = unirlas y continuar\nCancelar = no continuar (corrige el catálogo primero)', lin:'líneas', panel:'Código duplicado: {n} líneas con este código' },
+  en:{ t:'⚠️ DUPLICATE CODE', no:'There should not be more than one line per code in slotting.', une:'The VC pending amounts for this code are merged into one.', q:'OK = merge them and continue\nCancel = do not continue (fix the catalog first)', lin:'lines', panel:'Duplicate code: {n} lines with this code' },
+  ko:{ t:'⚠️ 중복 코드', no:'홈가공에서는 코드당 라인이 하나만 있어야 합니다.', une:'이 코드의 VC 미결 수량이 하나로 합쳐집니다.', q:'확인 = 합치고 계속\n취소 = 계속하지 않음(먼저 품목 목록을 수정하세요)', lin:'라인', panel:'중복 코드: 이 코드로 {n}개 라인' }
+};
+function _tvcd(){ return TXT_VCDUP[IMS_LANG] || TXT_VCDUP.es; }
+function vcDuplicados(base){
+  const out=[];
+  ['V','R'].forEach(function(suf){ const ls=items.filter(function(i){ return _nUvc(i.pn)===base+suf; }); if(ls.length>1) out.push({pn:base+suf, ls:ls}); });
+  return out;
+}
+function vcConfirmarDup(base){   // true = continuar
+  const d=vcDuplicados(base); if(!d.length) return true;
+  const L=_tvcd();
+  const det=d.map(function(x){ return '• '+x.pn+' — '+x.ls.length+' '+L.lin+':\n'+x.ls.map(function(i){ return '    - '+(i.desc||'(sin descripción)')+' ('+(parseFloat(i.actual)||0).toLocaleString()+')'; }).join('\n'); }).join('\n');
+  return confirm(L.t+'\n\n'+det+'\n\n'+L.no+'\n'+L.une+'\n\n'+L.q);
+}
 function _nUvc(x){ return String(x||'').trim().toUpperCase(); }
 /* Base del PN sin la letra final V/R (GH69-46625V → GH69-46625). '' si no termina en V/R */
 function vcBase(pn){ const p=_nUvc(pn); return /[VR]$/.test(p) ? p.slice(0,-1) : ''; }
@@ -1518,6 +1537,7 @@ async function verPendientesVC(){
     h += '<div style="border:1px solid #3a4054;border-radius:10px;padding:10px;margin-bottom:8px">'
        + '<div style="font-weight:700">'+p[0]+' · '+p[1]+'V → '+p[1]+'R</div>'
        + '<div style="font-size:12px;color:#aab;margin:4px 0">'+(vItem?vItem.desc:'')+'</div>'
+       + vcDuplicados(p[1]).map(function(x){ return '<div style="font-size:12px;color:#ff6b6b;font-weight:700;margin:2px 0">⚠️ '+x.pn+' · '+_tvcd().panel.replace('{n}',x.ls.length)+'</div>'; }).join('')
        + '<div style="font-size:13px">'+L.env+': <b>'+o.env.toLocaleString()+'</b> · '+L.rec+': <b>'+o.rec.toLocaleString()+'</b> · '+L.mer+': <b>'+o.mer.toLocaleString()+'</b></div>'
        + '<div style="font-size:15px;margin-top:4px;color:'+(o.pen>0?'#f5a623':'#4ade80')+'">'+L.pen+': <b>'+o.pen.toLocaleString()+'</b></div>'
        + (o.pen>0 ? '<button data-ix="'+ix+'" class="vcCerrarBtn" style="margin-top:8px;width:100%;padding:9px;border-radius:8px;border:none;background:#f5a623;color:#111;font-weight:700;cursor:pointer">'+L.cerrar+'</button>' : '')
@@ -1544,6 +1564,7 @@ async function cerrarRanuradoVC(vc, base){
   if(!r || r.pen<=0){ toast('Sin pendiente','info'); return; }
   const vItem = items.find(function(i){ return _nUvc(i.pn)===base+'V'; });
   if(!vItem){ alert(L.fail+base+'V'); return; }
+  if(!vcConfirmarDup(base)) return;
   if(!(await pedirClaveManual(vItem.pn, r.pen, 'A'))) return;
   if(!confirm(L.cierre(vc, vItem.pn+' · '+vItem.desc, r.env, r.rec, r.pen))) return;
   const iso = new Date().toISOString();
@@ -2302,9 +2323,11 @@ function renderMonitorStock() {
   } else {
     lista = STOCK_MIN_PNS_MANUAL.map(p=>{
       const o = (typeof p==='string')?{pn:p,desc:''}:p;
-      const item = o.desc
-        ? items.find(i=>(i.pn||'').toUpperCase()===o.pn.toUpperCase() && (i.desc||'').toUpperCase()===o.desc.toUpperCase())
-        : items.find(i=>(i.pn||'').toUpperCase()===o.pn.toUpperCase());
+      if (!o.desc) {   // [2026-12-03] sin descripción: suma TODAS las líneas del código (cada descripción es una línea)
+        const ls = items.filter(i=>(i.pn||'').trim().toUpperCase()===o.pn.trim().toUpperCase());
+        return {pn:o.pn, desc:ls.length>1 ? ls.length+' líneas / lines / 라인' : (ls[0]?ls[0].desc:'—'), stock:ls.reduce((t,i)=>t+(parseFloat(i.actual)||0),0)};
+      }
+      const item = items.find(i=>(i.pn||'').toUpperCase()===o.pn.toUpperCase() && (i.desc||'').toUpperCase()===o.desc.toUpperCase());
       return {pn:o.pn, desc:item?item.desc:(o.desc||'—'), stock:item?(parseFloat(item.actual)||0):0};
     }).sort((a,b)=>a.stock-b.stock);
   }
@@ -2546,13 +2569,14 @@ async function doMovInner() {
     let vc = vcDeItem(item);
     if (!vc) { const rr = prompt(Lvc.pregVC, '1'); if (rr===null) return; vc = (String(rr).trim()==='2') ? 'VC2' : 'VC1'; }
     const baseVC = vcBase(item.pn);
+    if (!vcConfirmarDup(baseVC)) return;
     let pendVC = 0;
     try { pendVC = await vcPendiente(vc, baseVC); } catch(e) { console.error(e); }
     if (!confirm(Lvc.envio(vc, item.pn, item.desc, qty, parseFloat(item.actual)||0, baseVC+'R', pendVC))) return;
     envioVC = {vc:vc, base:baseVC, qty:qty};
   }
   if (scanPallet && movTipo==='E' && ref.toUpperCase()===scanPallet.id.toUpperCase()) {
-    const candL = (qty===scanPallet.qty) ? buscarEntradaManual(item.pn,qty) : null;
+    const candL = (qty===scanPallet.qty) ? buscarEntradaManual(item.pn,qty,item.desc) : null;
     if (candL && confirm(txtLigar(candL,scanPallet.id,qty))) {
       await ligarPallet(candL,scanPallet.id);
       limpiarFormMov();
@@ -2572,6 +2596,7 @@ async function doMovInner() {
     if (vcRec) {
       const Lvc = _tvc();
       const baseR = vcBase(item.pn);
+      if (!vcConfirmarDup(baseR)) { await liberarPallet(palletInfo.id); scanPallet=null; limpiarFormMov(); toast('Recepción cancelada: el pallet sigue PENDIENTE','err'); return; }
       const vItemR = items.find(function(i){ return _nUvc(i.pn)===baseR+'V'; });
       let pendR = 0;
       try { pendR = await vcPendiente(vcRec, baseR); } catch(e) { console.error(e); }
@@ -2636,7 +2661,8 @@ async function doMovInner() {
   let avisoP3 = '';
   if (movTipo==='E' && palletInfo && _esPalletP3(palletInfo)) {
     const r3 = await _conTiempo(descontarP3(item.pn, qty, palletInfo.id), 15000, {ok:false, msg:_tNet('tout')});
-    if (r3.ok && !r3.ya) toast(_t3('ok',{q:qty.toLocaleString(), pn:item.pn}),'ok');
+    if (r3.ok && r3.directo) toast(r3.msg,'ok');
+    else if (r3.ok && !r3.ya) toast(_t3('ok',{q:qty.toLocaleString(), pn:item.pn}),'ok');
     else if (!r3.ok && !r3.omit) avisoP3 = _t3('fail',{m:r3.msg, q:qty.toLocaleString(), pn:item.pn});
   }
   updateDash(); renderInv(); renderHist(); renderLocMap();
@@ -2662,15 +2688,15 @@ const TXT_P3S = {
   es:{ ref:'→ P4 · pallet {id}', refRev:'REVERSIÓN → P4 · pallet {id}', sinPN:'No existe {pn} en el IMS P3', sinStock:'El IMS P3 tiene {n} de {pn} y se necesitan {q}',
        dup:'En IMS P3 ya hay una Salida de {q} pzas hecha por {u} ({f}).\n\n¿Descontar OTRA VEZ por este pallet?\n\nAceptar = descontar de nuevo · Cancelar = no descontar (ya estaba hecha a mano)', omit:'Descuento en IMS P3 omitido',
        ok:'📉 IMS P3: −{q} pzas · {pn}', fail:'⚠️ El pallet SÍ se recibió en P4, pero NO se descontó en IMS P3:\n{m}\n\nHaz la Salida manual en IMS P3: {q} pzas de {pn}.',
-       revOk:'↩ IMS P3: +{q} pzas regresadas · {pn}', revFail:'⚠️ Se liberó el pallet, pero NO se pudo regresar la Salida en IMS P3:\n{m}\n\nAjusta el stock de P3 a mano.', sinDoc:'No se encontró la parte en IMS P3' },
+       revOk:'↩ IMS P3: +{q} pzas regresadas · {pn}', revFail:'⚠️ Se liberó el pallet, pero NO se pudo regresar la Salida en IMS P3:\n{m}\n\nAjusta el stock de P3 a mano.', sinDoc:'No se encontró la parte en IMS P3', directo:'ℹ️ Pallet {id}: no pasó por el almacén del IMS P3 (P3 tiene {n} de {pn}). No se descuenta en P3.' },
   en:{ ref:'→ P4 · pallet {id}', refRev:'REVERSAL → P4 · pallet {id}', sinPN:'{pn} does not exist in IMS P3', sinStock:'IMS P3 has {n} of {pn} and {q} are needed',
        dup:'IMS P3 already has an Exit of {q} pcs made by {u} ({f}).\n\nDeduct AGAIN for this pallet?\n\nOK = deduct again · Cancel = do not deduct (it was already done by hand)', omit:'IMS P3 deduction skipped',
        ok:'📉 IMS P3: −{q} pcs · {pn}', fail:'⚠️ The pallet WAS received in P4, but it was NOT deducted in IMS P3:\n{m}\n\nMake the manual Exit in IMS P3: {q} pcs of {pn}.',
-       revOk:'↩ IMS P3: +{q} pcs returned · {pn}', revFail:'⚠️ The pallet was released, but the IMS P3 Exit could NOT be returned:\n{m}\n\nAdjust the P3 stock by hand.', sinDoc:'Part not found in IMS P3' },
+       revOk:'↩ IMS P3: +{q} pcs returned · {pn}', revFail:'⚠️ The pallet was released, but the IMS P3 Exit could NOT be returned:\n{m}\n\nAdjust the P3 stock by hand.', sinDoc:'Part not found in IMS P3', directo:'ℹ️ Pallet {id}: it did not go through the IMS P3 warehouse (P3 has {n} of {pn}). Not deducted in P3.' },
   ko:{ ref:'→ P4 · 팔레트 {id}', refRev:'취소 → P4 · 팔레트 {id}', sinPN:'IMS P3에 {pn}이(가) 없습니다', sinStock:'IMS P3의 {pn} 재고는 {n}이며 {q}이(가) 필요합니다',
        dup:'IMS P3에 이미 {u}님이 만든 {q}개 출고가 있습니다 ({f}).\n\n이 팔레트로 다시 차감하시겠습니까?\n\n확인 = 다시 차감 · 취소 = 차감 안 함(이미 수동 처리됨)', omit:'IMS P3 차감 생략',
        ok:'📉 IMS P3: −{q}개 · {pn}', fail:'⚠️ 팔레트는 P4에 입고되었지만 IMS P3에서 차감되지 않았습니다:\n{m}\n\nIMS P3에서 수동 출고하세요: {pn} {q}개.',
-       revOk:'↩ IMS P3: +{q}개 복원 · {pn}', revFail:'⚠️ 팔레트는 해제되었지만 IMS P3 출고를 복원하지 못했습니다:\n{m}\n\nP3 재고를 수동으로 조정하세요.', sinDoc:'IMS P3에서 부품을 찾을 수 없습니다' }
+       revOk:'↩ IMS P3: +{q}개 복원 · {pn}', revFail:'⚠️ 팔레트는 해제되었지만 IMS P3 출고를 복원하지 못했습니다:\n{m}\n\nP3 재고를 수동으로 조정하세요.', sinDoc:'IMS P3에서 부품을 찾을 수 없습니다', directo:'ℹ️ 팔레트 {id}: IMS P3 창고를 거치지 않았습니다 (P3 {pn} 재고 {n}). P3에서 차감하지 않습니다.' }
 };
 function _t3(k,o){ let s=(TXT_P3S[IMS_LANG]||TXT_P3S.es)[k]||TXT_P3S.es[k]||k; Object.keys(o||{}).forEach(function(x){ s=s.split('{'+x+'}').join(o[x]); }); return s; }
 function _esPalletP3(info){ return !!info && (info.planta==='P3' || info.desde==='P3' || /(^|[-_])P3[-_]/i.test(String(info.id||''))); }
@@ -2689,27 +2715,49 @@ async function _descontarP3Una(pn, qty, palletId){
   try{
     const pr=db.collection('pallets_medio').doc(palletId), pd=await pr.get();
     if(pd.exists && pd.data().p3Salida) return {ok:true, ya:true};
-    const q=await db.collection('planta3_inventario').where('pn','==',pn).get(), cand=[];
+    const nPn=function(x){ return String(x||'').trim().toUpperCase().replace(/\s+/g,''); };
+    let q=await db.collection('planta3_inventario').where('pn','==',pn).get(); const cand=[];
     q.forEach(function(d){ cand.push({ref:d.ref, id:d.id, d:d.data()}); });
+    // [2026-12-03] Si no está escrito igual en P3 (espacios, minúsculas), se busca en todo el IMS P3 sin importar eso: TODAS las líneas del código (cada descripción)
+    if(!cand.length){ q=await db.collection('planta3_inventario').get(); q.forEach(function(d){ if(nPn(d.data().pn)===nPn(pn)) cand.push({ref:d.ref, id:d.id, d:d.data()}); }); }
+    const pdd0=pd.exists?pd.data():{}, pasoP30=(pdd0.recepciones||[]).some(function(r){ return r && r.planta==='P3'; }) || pdd0.recibidoEn==='P3';
+    if(!cand.length && !pasoP30){ await pr.set({p3Salida:{directo:true, docId:'', qty:0, pn:pn, fecha:new Date().toISOString(), por:(user&&user.name)||''}},{merge:true}); return {ok:true, directo:true, msg:_t3('directo',{id:palletId, pn:pn, n:'0'})}; }
     if(!cand.length) return {ok:false, msg:_t3('sinPN',{pn:pn})};
     // ya existe una Salida ligada a ESTE pallet en el historial de P3 (y no anulada) = ya se descontó
     if(cand.some(function(x){ return (x.d.historial||[]).some(function(h){ return h.tipo==='S' && !h.anulado && h.pallet===palletId; }); })){
       await pr.set({p3Salida:{docId:cand[0].id, qty:qty, pn:pn, fecha:new Date().toISOString(), por:(user&&user.name)||''}},{merge:true}).catch(function(){});
       return {ok:true, ya:true};
     }
-    const c=cand.filter(function(x){ return (parseFloat(x.d.actual)||0)>=qty; })[0];
-    if(!c) return {ok:false, msg:_t3('sinStock',{pn:pn, n:cand.reduce(function(s,x){ return s+(parseFloat(x.d.actual)||0); },0).toLocaleString(), q:qty.toLocaleString()})};
+    const total=cand.reduce(function(s,x){ return s+(parseFloat(x.d.actual)||0); },0);
+    if(total<qty){
+      // [2026-12-03] El pallet nunca se recibió en el IMS P3 (salió de producción P3 directo a P4): P3 nunca tuvo ese stock, no hay nada que descontar
+      const pdd=pd.exists?pd.data():{}, pasoP3=(pdd.recepciones||[]).some(function(r){ return r && r.planta==='P3'; }) || pdd.recibidoEn==='P3';
+      if(!pasoP3){
+        await pr.set({p3Salida:{directo:true, docId:'', qty:0, pn:pn, fecha:new Date().toISOString(), por:(user&&user.name)||''}},{merge:true});
+        return {ok:true, directo:true, msg:_t3('directo',{id:palletId, pn:pn, n:total.toLocaleString()})};
+      }
+      return {ok:false, msg:_t3('sinStock',{pn:pn, n:total.toLocaleString(), q:qty.toLocaleString()})};
+    }
+    // Se descuenta de la línea que alcanza; si ninguna sola alcanza, se reparte entre las líneas del mismo PN (distinta descripción)
+    cand.sort(function(a,b){ return (parseFloat(b.d.actual)||0)-(parseFloat(a.d.actual)||0); });
+    const uno=cand.filter(function(x){ return (parseFloat(x.d.actual)||0)>=qty; })[0];
+    const plan=[]; if(uno) plan.push({c:uno,q:qty}); else { let r=qty; cand.forEach(function(x){ const a=parseFloat(x.d.actual)||0; if(r>0&&a>0){ const t=Math.min(a,r); plan.push({c:x,q:t}); r-=t; } }); }
     const iso=new Date().toISOString(), por=(user&&user.name)||'', refTxt=_t3('ref',{id:palletId});
-    let nuevo=0;
+    const nuevos={};
     await db.runTransaction(async function(tx){
-      const sn=await tx.get(c.ref), x=sn.data(), a=parseFloat(x.actual)||0;
-      if(a<qty) throw new Error(_t3('sinStock',{pn:pn, n:a.toLocaleString(), q:qty.toLocaleString()}));
-      nuevo=a-qty;
-      const hist=(x.historial||[]).concat([{tipo:'S', fecha:iso, qty:qty, loc:x.ubicacion||'Almacén', user:por, ref:refTxt, origen:'AUTO_P4', pallet:palletId}]);
-      tx.update(c.ref,{actual:nuevo, salidas:(parseFloat(x.salidas)||0)+qty, historial:hist});
+      const sns=[]; for(const pq of plan) sns.push(await tx.get(pq.c.ref));
+      plan.forEach(function(pq,i){
+        const x=sns[i].data(), a=parseFloat(x.actual)||0;
+        if(a<pq.q) throw new Error(_t3('sinStock',{pn:pn, n:a.toLocaleString(), q:pq.q.toLocaleString()}));
+        nuevos[pq.c.id]=a-pq.q;
+        const hist=(x.historial||[]).concat([{tipo:'S', fecha:iso, qty:pq.q, loc:x.ubicacion||'Almacén', user:por, ref:refTxt, origen:'AUTO_P4', pallet:palletId}]);
+        tx.update(pq.c.ref,{actual:a-pq.q, salidas:(parseFloat(x.salidas)||0)+pq.q, historial:hist});
+      });
     });
-    await db.collection('planta3_movimientos').add({tipo:'S', pn:c.d.pn||pn, desc:c.d.desc||'', familia:c.d.familia||'', qty:qty, fecha:iso, user:por, ref:refTxt, stock:nuevo, loc:c.d.ubicacion||'Almacén', origen:'AUTO_P4', pallet:palletId});
-    await pr.set({p3Salida:{docId:c.id, qty:qty, pn:pn, fecha:iso, por:por}},{merge:true});
+    for(const pq of plan) await db.collection('planta3_movimientos').add({tipo:'S', pn:pq.c.d.pn||pn, desc:pq.c.d.desc||'', familia:pq.c.d.familia||'', qty:pq.q, fecha:iso, user:por, ref:refTxt, stock:nuevos[pq.c.id], loc:pq.c.d.ubicacion||'Almacén', origen:'AUTO_P4', pallet:palletId});
+    const partes=plan.map(function(pq){ return {docId:pq.c.id, qty:pq.q}; });
+    await pr.set({p3Salida:{docId:partes[0].docId, qty:qty, pn:pn, fecha:iso, por:por, partes:partes}},{merge:true});
+    const nuevo=nuevos[partes[0].docId];
     return {ok:true, nuevo:nuevo};
   }catch(e){ console.error('descontarP3:', e); return {ok:false, msg:(e&&e.message)?e.message:String(e)}; }
 }
@@ -2717,17 +2765,23 @@ async function revertirP3(palletId, motivo){
   try{
     const pr=db.collection('pallets_medio').doc(palletId), pd=await pr.get(), p3=pd.exists && pd.data().p3Salida;
     if(!p3) return {ok:true, nada:true};
-    const ref=db.collection('planta3_inventario').doc(p3.docId), iso=new Date().toISOString(), por=(user&&user.name)||'', refTxt=_t3('refRev',{id:palletId})+(motivo?' · '+motivo:'');
-    let nuevo=0, info={};
-    await db.runTransaction(async function(tx){
-      const sn=await tx.get(ref); if(!sn.exists) throw new Error(_t3('sinDoc'));
-      const x=sn.data(); info={pn:x.pn||p3.pn||'', desc:x.desc||'', familia:x.familia||'', loc:x.ubicacion||'Almacén'};
-      const hist=(x.historial||[]).map(function(h){ return (h.tipo==='S' && h.origen==='AUTO_P4' && h.pallet===palletId && !h.anulado) ? Object.assign({},h,{anulado:true}) : h; });
-      hist.push({tipo:'A', fecha:iso, qty:p3.qty, loc:info.loc, user:por, ref:refTxt, signo:'+', origen:'REVERSION', pallet:palletId});
-      nuevo=(parseFloat(x.actual)||0)+p3.qty;
-      tx.update(ref,{actual:nuevo, salidas:Math.max(0,(parseFloat(x.salidas)||0)-p3.qty), historial:hist});
-    });
-    await db.collection('planta3_movimientos').add({tipo:'A', pn:info.pn, desc:info.desc, familia:info.familia, qty:p3.qty, fecha:iso, user:por, ref:refTxt, motivo:motivo||'', signo:'+', stock:nuevo, loc:info.loc, origen:'REVERSION', pallet:palletId, autorizado:true});
+    if(p3.directo){ await pr.update({p3Salida:firebase.firestore.FieldValue.delete()}); return {ok:true, nada:true}; }   // no se había descontado nada en P3
+    const iso=new Date().toISOString(), por=(user&&user.name)||'', refTxt=_t3('refRev',{id:palletId})+(motivo?' · '+motivo:'');
+    const partes=(p3.partes&&p3.partes.length)?p3.partes:[{docId:p3.docId, qty:p3.qty}];
+    let info={};
+    for(const pt of partes){
+      const ref=db.collection('planta3_inventario').doc(pt.docId); let nuevo=0, inf={};
+      await db.runTransaction(async function(tx){
+        const sn=await tx.get(ref); if(!sn.exists) throw new Error(_t3('sinDoc'));
+        const x=sn.data(); inf={pn:x.pn||p3.pn||'', desc:x.desc||'', familia:x.familia||'', loc:x.ubicacion||'Almacén'};
+        const hist=(x.historial||[]).map(function(h){ return (h.tipo==='S' && h.origen==='AUTO_P4' && h.pallet===palletId && !h.anulado) ? Object.assign({},h,{anulado:true}) : h; });
+        hist.push({tipo:'A', fecha:iso, qty:pt.qty, loc:inf.loc, user:por, ref:refTxt, signo:'+', origen:'REVERSION', pallet:palletId});
+        nuevo=(parseFloat(x.actual)||0)+pt.qty;
+        tx.update(ref,{actual:nuevo, salidas:Math.max(0,(parseFloat(x.salidas)||0)-pt.qty), historial:hist});
+      });
+      await db.collection('planta3_movimientos').add({tipo:'A', pn:inf.pn, desc:inf.desc, familia:inf.familia, qty:pt.qty, fecha:iso, user:por, ref:refTxt, motivo:motivo||'', signo:'+', stock:nuevo, loc:inf.loc, origen:'REVERSION', pallet:palletId, autorizado:true});
+      info=inf;
+    }
     await pr.update({p3Salida:firebase.firestore.FieldValue.delete()});
     return {ok:true, qty:p3.qty, pn:info.pn};
   }catch(e){ console.error('revertirP3:', e); return {ok:false, msg:(e&&e.message)?e.message:String(e)}; }
@@ -3199,9 +3253,10 @@ function pedirClaveManual(pn, qty, tipo){
   });
 }
 function limpiarFormMov(){ try{ scanPallet=null; selIdx=null; document.getElementById('movForm').className='mf'; document.getElementById('mfRef').value=''; }catch(e){} }
-function buscarEntradaManual(pn,q){
-  const pnS=String(pn||'').trim().toUpperCase();
-  return (typeof movs!=='undefined'?movs:[]).find(m=>(m.tipo==='E'||m.tipo==='IN') && String(m.pn||'').trim().toUpperCase()===pnS && Number(m.qty)===Number(q) && !(m.ref||m.referencia) && (Date.now()-new Date(m.fecha).getTime())<3*864e5);
+function buscarEntradaManual(pn,q,desc){
+  const pnS=String(pn||'').trim().toUpperCase(), nD=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,''), dS=nD(desc);
+  // [2026-12-03] si se conoce la descripción, la entrada manual debe ser de ESA línea (mismo código, otra descripción = otra línea)
+  return (typeof movs!=='undefined'?movs:[]).find(m=>(m.tipo==='E'||m.tipo==='IN') && String(m.pn||'').trim().toUpperCase()===pnS && (!dS || !m.desc || nD(m.desc)===dS || nD(m.desc).includes(dS) || dS.includes(nD(m.desc))) && Number(m.qty)===Number(q) && !(m.ref||m.referencia) && (Date.now()-new Date(m.fecha).getTime())<3*864e5);
 }
 // Liga un pallet a una entrada manual que ya existe, SIN sumar de nuevo al stock
 async function ligarPallet(cand,id){
@@ -3219,7 +3274,8 @@ async function ligarPallet(cand,id){
     const q3=Number(cand.qty)||0;
     if(q3>0 && _esPalletP3({id:id,planta:cand.planta})){
       const r3=await descontarP3(cand.pn,q3,id);
-      if(r3.ok && !r3.ya) toast(_t3('ok',{q:q3.toLocaleString(),pn:cand.pn}),'ok');
+      if(r3.ok && r3.directo) toast(r3.msg,'ok');
+      else if(r3.ok && !r3.ya) toast(_t3('ok',{q:q3.toLocaleString(),pn:cand.pn}),'ok');
       else if(!r3.ok && !r3.omit) alert(_t3('fail',{m:r3.msg,q:q3.toLocaleString(),pn:cand.pn}));
     }
   }catch(e){ console.error('ligar→descontarP3',e); }
@@ -3251,7 +3307,7 @@ async function aplicarPallet(parts){
       else if(destPallet(p)&&destPallet(p)!==PALLET_DEST) toast('⚠️ Este pallet es para '+destPallet(p),'err');
     }
     // ¿Ya se dio entrada manual a este pallet (misma parte y cantidad, sin etiqueta)? Ligarlo SIN sumar otra vez
-    const cand=buscarEntradaManual(parts[0],q);
+    const cand=buscarEntradaManual(parts[0],q,parts[1]);
     if(cand && confirm(txtLigar(cand,id,q))){
       await ligarPallet(cand,id);
       limpiarFormMov();
@@ -3284,6 +3340,12 @@ function processQRScan(text){
   if(idx<0){
     idx=items.findIndex(i=>nP(i.pn)===nP(pn));
     const variantes=items.filter(i=>nP(i.pn)===nP(pn)).length;
+    // [2026-12-03] QR sin descripción y el código tiene varias líneas: el usuario elige la línea correcta
+    if(idx>=0 && !desc && variantes>1){
+      document.getElementById('movS').value=pn; renderMovList();
+      alert({es:'⚠️ '+pn+' tiene '+variantes+' líneas (descripciones distintas) en el IMS. Elige la correcta en la lista.',en:'⚠️ '+pn+' has '+variantes+' lines (different descriptions) in the IMS. Pick the right one from the list.',ko:'⚠️ '+pn+'은(는) IMS에 '+variantes+'개 라인(설명이 다름)이 있습니다. 목록에서 올바른 라인을 선택하세요.'}[IMS_LANG]||('⚠️ '+pn));
+      return;
+    }
     if(idx>=0 && desc && variantes>1) alert('⚠️ La etiqueta dice "'+desc+'" pero ese PN tiene '+variantes+' variantes en el IMS y ninguna coincide.\n\nSe seleccionó: '+items[idx].desc+'\n\nRevisa que sea la correcta antes de confirmar.');
   }
   if(idx>=0){
@@ -3291,7 +3353,8 @@ function processQRScan(text){
     selForMov(idx); aplicarPallet(parts);
     toast('✅ '+items[idx].pn+' · '+items[idx].desc+' encontrado','ok');
   } else {
-    const idx2=items.findIndex(i=>i.pn.includes(pn)||pn.includes(i.pn));
+    const parc=items.map((i,k)=>k).filter(k=>items[k].pn.includes(pn)||pn.includes(items[k].pn));
+    const idx2=parc.length===1?parc[0]:-1;   // [2026-12-03] con varias coincidencias no se elige a ciegas: se muestra la lista
     if(idx2>=0){
       if(!movTipo) initMov('E');
       selForMov(idx2); aplicarPallet(parts);
