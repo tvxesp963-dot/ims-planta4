@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261203a";
+var APP_VERSION = "20261203b";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -914,6 +914,7 @@ async function _saveEditCore() {
   // El stock solo se recalcula (Inicial + Entradas - Salidas) si el master tocó esos campos.
   // Si no, se conserva el stock guardado: hay partes con ajustes físicos donde Inicial+Entradas-Salidas NO es igual al stock.
   const newStock = (esMaster && window._editTouched) ? (newIni + newEnt - newSal) : (parseFloat(oldItemRef.actual) || 0);
+  if (newStock < 0) { alert(_negTxtGuardar(newStock)); return; }   // [2026-12-03] nunca negativo
 
   const oldItem = items[idx];
   // Detectar cambios para historial (solo estatus y ubicación pueden cambiar aquí)
@@ -1193,10 +1194,20 @@ async function pushMov(mov, delta, hItem) {
   const trabajo = db.runTransaction(async function(tx){
     const ex = await tx.get(movRef);
     if (ex.exists) return {ok:true, ya:true};   // ya se había guardado (reintento): no se suma otra vez
+    // [2026-12-03] INVENTARIO NUNCA NEGATIVO: se revisa el stock REAL en Firebase (no la copia de la pantalla)
+    const sn = await tx.get(invRef);
+    const srv = sn.exists ? (parseFloat(sn.data().actual)||0) : 0;
+    let dAct = delta.actual||0;
+    if (delta.cap) {   // descuento automático: baja hasta 0 como máximo; lo que no había queda como faltante (material no ingresado al almacén)
+      const ap = Math.min(delta.cap, Math.max(0, srv)); dAct = -ap;
+      upd.actual = FV.increment(dAct); mov.faltante = delta.cap - ap;
+    } else if (dAct < 0 && srv + dAct < 0) throw new Error('__NEG__'+srv);
+    mov.stock = srv + dAct;
     tx.update(invRef, upd);
     tx.set(movRef, mov);
-    return {ok:true};
-  }).catch(function(e){ console.error('pushMov:', e); return {ok:false, err:'No se pudo guardar: '+(e&&e.message?e.message:e)}; });
+    return {ok:true, stock: srv + dAct, aplicado: -dAct};
+  }).then(function(r){ if (r.ok && r.stock!==undefined) movItem.actual = r.stock; return r; })
+    .catch(function(e){ console.error('pushMov:', e); const m=(e&&e.message)?e.message:String(e); if (m.indexOf('__NEG__')===0) return {ok:false, neg:true, err:_negTxtGuardar(m.slice(7))}; return {ok:false, err:'No se pudo guardar: '+m}; });
   return await _conTiempo(trabajo, 15000, {ok:false, timeout:true, err:_tNet('tout')});
 }
 /* Si el stock no se pudo guardar, el pallet vuelve a PENDIENTE para poder escanearlo de nuevo */
@@ -1404,7 +1415,7 @@ function textoPlanMedio(item, qty, palletId, plan){
 }
 /* Ejecuta el plan ya confirmado. Devuelve '' si todo bien o un mensaje de aviso. */
 async function ejecutarComponentesMedio(plan, qty, palletId){
-  const fallos = [];
+  const fallos = [], faltas = [];
   const iso = new Date().toISOString();
   for (const c of plan.comps) {
     const it = c.it;
@@ -1422,14 +1433,16 @@ async function ejecutarComponentesMedio(plan, qty, palletId){
     if (_reclamoTs) mov.rts = _reclamoTs;
     movs.unshift(mov);
     saveLocal();
-    const res = await pushMov(mov, {entradas: 0, salidas: qty, actual: -aplicado}, hItem);
+    const res = await pushMov(mov, {entradas: 0, salidas: qty, actual: -aplicado, cap: qty}, hItem);
+    if (res.ok && mov.faltante > 0) faltas.push(it.pn + ' · ' + it.desc + ': ' + mov.faltante.toLocaleString());
     if (!res.ok) {
       it.salidas = antes.salidas; it.actual = antes.actual; it.historial.pop(); movs.shift(); saveLocal();
       fallos.push(c.fila.pn + ' (' + c.dsc + '): ' + res.err);
     }
   }
-  if (fallos.length) return '⚠️ La entrada SÍ se registró, pero NO se pudo descontar:\n- ' + fallos.join('\n- ') + '\n\nCorrígelo con un AJUSTE en Movimientos.';
-  return '';
+  let avF = faltas.length ? ({es:'ℹ️ Material que faltó en el sistema (se descontó hasta 0; no se había ingresado al almacén):',en:'ℹ️ Material missing in the system (deducted down to 0; it had not been entered into the warehouse):',ko:'ℹ️ 시스템에 부족한 자재 (0까지만 차감; 창고에 입고되지 않았음):'}[IMS_LANG] + '\n- ' + faltas.join('\n- ') + '\n\n') : '';
+  if (fallos.length) return avF + '⚠️ La entrada SÍ se registró, pero NO se pudo descontar:\n- ' + fallos.join('\n- ') + '\n\nCorrígelo con un AJUSTE en Movimientos.';
+  return avF;
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -2277,6 +2290,7 @@ var STOCK_MIN_PNS_MANUAL = [];
 var _monitorListaActual = [];
 
 function updateDash() {
+  try{ if(typeof _negRevisar==='function') setTimeout(_negRevisar,0); }catch(e){}
   const tot = items.reduce((s,i)=>s+(parseFloat(i.actual)||0),0);
   const val = items.reduce((s,i)=>s+((parseFloat(i.actual)||0)*(parseFloat(i.precio)||0)),0);
   const fams = {GH68:{p:0,v:0},GH69:{p:0,v:0},GH90:{p:0,v:0}};
@@ -3809,6 +3823,7 @@ function doAddPN() {
   var fam = document.getElementById('npF').value;
   var ub = document.getElementById('npUb') ? document.getElementById('npUb').value.trim() || 'Almacén' : 'Almacén';
   var stk = parseInt(document.getElementById('npS').value) || 0;
+  if (stk < 0) { toast('⛔ Stock < 0','err'); return; }
   var prc = parseFloat(document.getElementById('npP').value) || 0;
   if (pn.length !== 11) { toast('PN debe tener 11 caracteres', 'err'); return; }
   if (!pn.includes('-')) { toast('PN debe incluir guion', 'err'); return; }
@@ -3920,7 +3935,7 @@ function xlsProcesar(file){
       if(!pn||pn.toString().trim()===''||pn==='Part Number')return;
       var desc=row[colDesc]?row[colDesc].toString().trim():'';
       if(!desc){err++;return;}
-      var inv=_xlsVal(colInv?row[colInv]:0);
+      var inv=Math.max(0,_xlsVal(colInv?row[colInv]:0));   // [2026-12-03] nunca negativo
       var precio=_xlsVal(colPrice?row[colPrice]:0);
       if(inv===0)cero++;
       validas.push({pn:pn.toString().trim(),desc:desc,familia:_xlsFam(pn),inicial:Math.round(inv),actual:Math.round(inv),precio:precio,estatus:'DONE',entradas:0,salidas:0,ubicacion:'Almacén',historial:[{tipo:'INI',fecha:new Date().toISOString(),qty:Math.round(inv),loc:'Almacén',user:user?user.name:'Sistema',ref:'Carga Excel'}]});
@@ -5307,6 +5322,73 @@ window.ptStart=ptStart;
 
 </script>
 
+<script>
+/* ══ [2026-12-03] INVENTARIO NUNCA NEGATIVO ══
+   El stock siempre es >= 0. Si una parte quedó en negativo (de antes), se avisa y el admin la corrige a 0 con un AJUSTE
+   (motivo: material que sí existió pero no se ingresó al almacén). Queda registrado con usuario, fecha y motivo. */
+var TXT_NEG = {
+  es:{ pill:'⛔ {n} parte(s) en negativo', t:'Partes con inventario negativo', nota:'El inventario nunca debe ser negativo. Normalmente es material que sí existió pero no se ingresó al almacén. El admin lo corrige a 0 con un AJUSTE (queda registrado).', c:['Parte','Descripción','Stock'], btn:'Corregir todas a 0', cerrar:'Cerrar', soloAdmin:'Avisa al administrador para corregirlas.', mot:'Motivo de la corrección (mín. 5 letras):', motDef:'Material no ingresado al almacén', motBad:'Motivo muy corto', conf:'¿Poner en 0 {n} parte(s)? Se hará un AJUSTE (+) por cada una.', ok:'{n} parte(s) corregidas a 0', fail:'No se pudo corregir: ' },
+  en:{ pill:'⛔ {n} part(s) negative', t:'Parts with negative inventory', nota:'Inventory must never be negative. Usually it is material that did exist but was not entered into the warehouse. The admin corrects it to 0 with an ADJUST (it is logged).', c:['Part','Description','Stock'], btn:'Correct all to 0', cerrar:'Close', soloAdmin:'Tell the administrator to correct them.', mot:'Reason for the correction (min. 5 letters):', motDef:'Material not entered into the warehouse', motBad:'Reason too short', conf:'Set {n} part(s) to 0? An ADJUST (+) will be made for each one.', ok:'{n} part(s) corrected to 0', fail:'Could not correct: ' },
+  ko:{ pill:'⛔ 마이너스 재고 {n}개 품목', t:'마이너스 재고 품목', nota:'재고는 절대 마이너스가 되면 안 됩니다. 보통 실제로 있었지만 창고에 입고 처리되지 않은 자재입니다. 관리자가 조정(기록됨)으로 0으로 정정합니다.', c:['품번','설명','재고'], btn:'모두 0으로 정정', cerrar:'닫기', soloAdmin:'관리자에게 정정을 요청하세요.', mot:'정정 사유 (최소 5자):', motDef:'창고 미입고 자재', motBad:'사유가 너무 짧습니다', conf:'{n}개 품목을 0으로 설정하시겠습니까? 품목마다 조정(+)이 기록됩니다.', ok:'{n}개 품목 0으로 정정됨', fail:'정정할 수 없습니다: ' }
+};
+function _tneg(k,o){ var s=(TXT_NEG[IMS_LANG]||TXT_NEG.es)[k]; if(typeof s==='string') Object.keys(o||{}).forEach(function(x){ s=s.split('{'+x+'}').join(o[x]); }); return s; }
+function _negLista(){ return (typeof items!=='undefined'&&items?items:[]).filter(function(i){ return (parseFloat(i.actual)||0) < 0; }); }
+function _negRevisar(){
+  try{
+    var l=_negLista(), b=document.getElementById('negPill');
+    if(!l.length || typeof user==='undefined' || !user){ if(b) b.style.display='none'; return; }
+    if(!b){ b=document.createElement('div'); b.id='negPill'; b.style.cssText='position:fixed;right:14px;bottom:14px;z-index:9998;background:#c0392b;color:#fff;font-weight:700;font-size:13px;padding:9px 14px;border-radius:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.4)'; b.onclick=_negPanel; document.body.appendChild(b); }
+    b.textContent=_tneg('pill',{n:l.length}); b.style.display='block';
+  }catch(e){ console.error('negRevisar',e); }
+}
+function _negEsc(x){ return String(x==null?'':x).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+function _negPanel(){
+  var l=_negLista(), c=_tneg('c'), adm=(user&&user.role==='admin');
+  var ov=document.createElement('div'); ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+  ov.innerHTML='<div style="background:#171a23;border:1px solid #c0392b;border-radius:14px;padding:18px;max-width:560px;width:100%;max-height:85vh;overflow:auto;color:#e8eaf0;font-family:inherit">'
+    +'<div style="font-size:17px;font-weight:700;margin-bottom:8px">⛔ '+_negEsc(_tneg('t'))+'</div>'
+    +'<div style="font-size:12px;color:#aab;margin-bottom:10px">'+_negEsc(_tneg('nota'))+'</div>'
+    +'<table style="width:100%;border-collapse:collapse;font-size:12px"><tr>'+c.map(function(h){ return '<th style="text-align:left;border-bottom:1px solid #3a4054;padding:4px">'+_negEsc(h)+'</th>'; }).join('')+'</tr>'
+    +l.map(function(i){ return '<tr><td style="padding:4px;font-family:monospace">'+_negEsc(i.pn)+'</td><td style="padding:4px">'+_negEsc(i.desc)+'</td><td style="padding:4px;color:#ff6b6b;font-weight:700">'+(parseFloat(i.actual)||0).toLocaleString()+'</td></tr>'; }).join('')+'</table>'
+    +(adm?'<button id="negFix" style="margin-top:12px;width:100%;padding:10px;border:none;border-radius:8px;background:#c0392b;color:#fff;font-weight:700;cursor:pointer">'+_negEsc(_tneg('btn'))+'</button>':'<div style="margin-top:12px;color:#f5a623;font-size:13px">'+_negEsc(_tneg('soloAdmin'))+'</div>')
+    +'<button id="negX" style="margin-top:8px;width:100%;padding:9px;border:1px solid #3a4054;border-radius:8px;background:transparent;color:#e8eaf0;cursor:pointer">'+_negEsc(_tneg('cerrar'))+'</button></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('#negX').onclick=function(){ document.body.removeChild(ov); };
+  if(adm) ov.querySelector('#negFix').onclick=async function(){ document.body.removeChild(ov); await _negCorregir(l); };
+}
+async function _negCorregir(l){
+  if(!l.length) return;
+  var mot=(prompt(_tneg('mot'),_tneg('motDef'))||'').trim();
+  if(mot.length<5){ if(mot) toast(_tneg('motBad'),'err'); return; }
+  var tot=l.reduce(function(s,i){ return s-(parseFloat(i.actual)||0); },0);
+  if(!(await pedirClaveManual('NEGATIVOS', tot, 'A'))) return;
+  if(!confirm(_tneg('conf',{n:l.length}))) return;
+  var FV=firebase.firestore.FieldValue, por=(user&&user.name)||'', hechos=0, errs=[];
+  for(var k=0;k<l.length;k++){
+    var it=l[k];
+    try{
+      var ref=db.collection('planta4_inventario').doc(it._docId || getDocId(it.pn,it.desc)), iso=new Date().toISOString(), refTxt='CORRECCIÓN NEGATIVO · '+mot, sube=0;
+      await db.runTransaction(async function(tx){
+        var sn=await tx.get(ref); if(!sn.exists) throw new Error('no existe');
+        var a=parseFloat(sn.data().actual)||0; sube=a<0?-a:0; if(!sube) return;
+        tx.update(ref,{actual:0, ajustes:FV.increment(sube), historial:FV.arrayUnion({tipo:'A',fecha:iso,qty:sube,loc:sn.data().ubicacion||'Almacén',user:por,ref:refTxt,signo:'+',origen:'NEG_A_CERO'})});
+      });
+      if(sube){
+        var mov={tipo:'A',pn:it.pn,desc:it.desc,familia:it.familia||'',qty:sube,fecha:iso,user:por,ref:refTxt,motivo:mot,signo:'+',stock:0,loc:it.ubicacion||'Almacén',origen:'NEG_A_CERO',autorizado:true};
+        await db.collection('planta4_movimientos').add(mov);
+        it.actual=0; it.ajustes=(parseFloat(it.ajustes)||0)+sube; if(!it.historial) it.historial=[]; it.historial.push({tipo:'A',fecha:iso,qty:sube,loc:it.ubicacion||'Almacén',user:por,ref:refTxt,signo:'+',origen:'NEG_A_CERO'});
+        if(typeof movs!=='undefined') movs.unshift(mov);
+        hechos++;
+      }
+    }catch(e){ errs.push(it.pn+' · '+it.desc+': '+(e&&e.message?e.message:e)); }
+  }
+  try{ saveLocal(); updateDash(); renderInv(); renderHist(); }catch(e){}
+  if(hechos) toast(_tneg('ok',{n:hechos}),'ok');
+  if(errs.length) alert(_tneg('fail')+'\n'+errs.join('\n'));
+}
+function _negTxtGuardar(n){ return ({es:'⛔ Stock insuficiente en el sistema: hay {n}. El inventario nunca puede quedar negativo. Recarga la página (otro usuario pudo mover esta parte).',en:'⛔ Not enough stock in the system: there are {n}. Inventory can never go negative. Reload the page (another user may have moved this part).',ko:'⛔ 시스템 재고 부족: 현재 {n}개. 재고는 마이너스가 될 수 없습니다. 페이지를 새로고침하세요(다른 사용자가 이 품목을 이동했을 수 있음).'}[IMS_LANG]||'').split('{n}').join(Number(n).toLocaleString()); }
+window._negRevisar=_negRevisar;
+</script>
 </body>
 </html>
 
