@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261215a";
+var APP_VERSION = "20261215b";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -1121,6 +1121,7 @@ function startSync() {
         }
       });
       saveLocal(); updateDash(); renderInv(); renderLocMap();
+      if (planActivo) renderPlanIMS();   /* Orden de Preparación: el stock se ve en vivo (ajustes, entradas, salidas) */
     }, () => {});
 }
 
@@ -3641,6 +3642,35 @@ window.exportPendientesPrecio = exportPendientesPrecio;
 
 // ── ORDEN DE PREPARACIÓN (IMS) ──
 var planActivo = null;
+/* [2026-12-15] Textos ES/EN/KO de la Orden de Preparación (columna de stock + impresión) */
+const TXT_PLAN = {
+  es:{stock:'Stock IMS',falta:'faltan',noIms:'no existe en IMS',titulo:'Orden de Preparación',fecha:'Publicado',impreso:'Impreso',pn:'N° Parte',desc:'Descripción',cant:'Cantidad',rec:'Recibido ✓',pzas:'pzas',nota:'Stock IMS al momento de imprimir. En rojo = no alcanza.'},
+  en:{stock:'IMS stock',falta:'short',noIms:'not in IMS',titulo:'Picking Order',fecha:'Published',impreso:'Printed',pn:'Part No.',desc:'Description',cant:'Qty',rec:'Received ✓',pzas:'pcs',nota:'IMS stock at print time. Red = not enough.'},
+  ko:{stock:'IMS 재고',falta:'부족',noIms:'IMS에 없음',titulo:'출고 준비 지시서',fecha:'게시',impreso:'인쇄',pn:'부품번호',desc:'설명',cant:'수량',rec:'수령 ✓',pzas:'개',nota:'인쇄 시점의 IMS 재고. 빨간색 = 부족.'}
+};
+function _tp(){ return TXT_PLAN[IMS_LANG] || TXT_PLAN.es; }
+/* Stock actual del material en el IMS: misma parte + misma descripción; si hay varias ubicaciones se usa la de Almacén. */
+function stockPlanIMS(m){
+  const nU = x => String(x||'').trim().toUpperCase().replace(/\s+/g,' ');
+  const esAlm = i => { const u = nU(i.ubicacion); return u==='' || u==='ALMACEN' || u==='ALMACÉN'; };
+  let c = items.filter(i => nU(i.pn)===nU(m.pn) && nU(i.desc)===nU(m.desc));
+  if (!c.length) { const porPn = items.filter(i => nU(i.pn)===nU(m.pn)); if (porPn.length===1) c = porPn; }
+  if (!c.length) return null;
+  const it = c.find(esAlm) || c[0];
+  return parseFloat(it.actual) || 0;
+}
+/* Todas las órdenes del plan en una lista plana (una línea puede traer varios modelos) */
+function lineasPlanIMS(){
+  const lineas = (planActivo && planActivo.lineas) || {};
+  const orden = ['VC','VC1','VC2','S1/S2','Zhongke','S3','S4','S5','ASSY1'];
+  const todas = [...orden.filter(k=>lineas[k]), ...Object.keys(lineas).filter(k=>!orden.includes(k))];
+  const out = [];
+  todas.forEach(linea => {
+    const arr = Array.isArray(lineas[linea]) ? lineas[linea] : [lineas[linea]];
+    arr.forEach((l, idx) => { if (l && ((l.materiales||[]).length || (l.cantidad||0) > 0)) out.push({linea, idx, l}); });
+  });
+  return out;
+}
 
 async function loadPlan() {
   if (!db) return;
@@ -3705,7 +3735,13 @@ function renderPlanIMS() {
               <span style="font-family:Rajdhani,sans-serif;color:${color};font-weight:600">${m.pn||''}</span>
               <span style="color:var(--text2);margin-left:.5rem">${m.desc||''}</span>
             </div>
-            <span style="font-weight:600;color:var(--text)">${(m.cant||0).toLocaleString()} pzas</span>
+            <span style="text-align:right;white-space:nowrap">
+              <span style="font-weight:600;color:var(--text)">${(m.cant||0).toLocaleString()} pzas</span>
+              ${(()=>{ const st=stockPlanIMS(m), T=_tp(), req=m.cant||0;
+                if (st===null) return '<div style="font-size:10px;color:var(--red)">'+T.stock+': '+T.noIms+'</div>';
+                const ok = st>=req;
+                return '<div style="font-size:10px;font-weight:600;color:'+(ok?'var(--green)':'var(--red)')+'">'+(ok?'✓':'⚠️')+' '+T.stock+': '+st.toLocaleString()+(ok?'':' ('+T.falta+' '+(req-st).toLocaleString()+')')+'</div>'; })()}
+            </span>
           </div>`).join('')}
         </div>
       </div>`;
@@ -3717,28 +3753,35 @@ function renderPlanIMS() {
 
 function imprimirOrden() {
   if (!planActivo) return;
-  const el = document.getElementById('planLineas');
+  const T = _tp();
+  const esc = x => String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const bloques = lineasPlanIMS().filter(o => (o.l.materiales||[]).length).map(o => {
+    const l = o.l;
+    const filas = l.materiales.map(m => {
+      const st = stockPlanIMS(m), req = m.cant||0, ok = st!==null && st>=req;
+      const txtSt = st===null ? T.noIms : st.toLocaleString() + (ok ? '' : ' ('+T.falta+' '+(req-st).toLocaleString()+')');
+      return `<tr><td>${esc(m.pn)}</td><td>${esc(m.desc)}</td><td style="text-align:right">${req.toLocaleString()}</td><td style="text-align:right;${ok?'':'color:#c0392b;font-weight:700'}">${esc(txtSt)}</td><td></td></tr>`;
+    }).join('');
+    return `<div class="linea-hdr">${esc(o.linea)} — ${esc(l.sm||l.modelo||'')} · ${(l.cantidad||0).toLocaleString()} ${T.pzas}</div>
+      <table><thead><tr><th>${T.pn}</th><th>${T.desc}</th><th>${T.cant}</th><th>${T.stock}</th><th>${T.rec}</th></tr></thead><tbody>${filas}</tbody></table>`;
+  }).join('');
   const w = window.open('','_blank','width=900,height=700');
-  w.document.write(`<!DOCTYPE html><html><head><title>Orden de Preparación</title>
+  if (!w) { alert('El navegador bloqueó la ventana de impresión. Permite ventanas emergentes para este sitio.'); return; }
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>${T.titulo}</title>
     <style>body{font-family:Arial,sans-serif;padding:20px;color:#111}
-    h2{margin-bottom:4px}h4{color:#555;margin:0 0 12px}
+    h2{margin-bottom:4px}h4{color:#555;margin:0 0 4px;font-weight:400}.nota{font-size:11px;color:#777;margin-bottom:12px}
     table{width:100%;border-collapse:collapse;margin-bottom:16px}
     th,td{border:1px solid #ddd;padding:6px 10px;text-align:left;font-size:12px}
-    th{background:#f0f0f0;font-weight:600}.linea-hdr{background:#1a6fd4;color:#fff;padding:8px 12px;border-radius:6px;margin:16px 0 6px;font-weight:700}
-    button{display:none}@media print{button{display:none}}</style></head>
-    <body>
-    <h2>Orden de Preparación — ${planActivo.semana||''}</h2>
-    <h4>Fecha: ${new Date(planActivo.publicadoEn).toLocaleString('es-MX')}</h4>
-    ${Object.keys(planActivo.lineas||{}).map(linea=>{
-      const l = planActivo.lineas[linea];
-      if (!l||!l.materiales||!l.materiales.length) return '';
-      return `<div class="linea-hdr">${linea} — ${l.modelo||''} · ${(l.cantidad||0).toLocaleString()} pzas</div>
-      <table><thead><tr><th>N° Parte</th><th>Descripción</th><th>Cantidad</th><th>Recibido ✓</th></tr></thead>
-      <tbody>${l.materiales.map(m=>`<tr><td>${m.pn}</td><td>${m.desc}</td><td>${(m.cant||0).toLocaleString()}</td><td></td></tr>`).join('')}</tbody></table>`;
-    }).join('')}
+    th{background:#f0f0f0;font-weight:600}.linea-hdr{background:#1a6fd4;color:#fff;padding:8px 12px;border-radius:6px;margin:16px 0 6px;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    </style></head><body>
+    <h2>${T.titulo} — ${esc(planActivo.semana||'')}</h2>
+    <h4>${T.fecha}: ${new Date(planActivo.publicadoEn).toLocaleString('es-MX')} · ${T.impreso}: ${new Date().toLocaleString('es-MX')}</h4>
+    <div class="nota">${T.nota}</div>
+    ${bloques}
     </body></html>`);
   w.document.close();
-  w.print();
+  w.focus();
+  setTimeout(() => w.print(), 300);
 }
 window.loadPlan = loadPlan;
 window.imprimirOrden = imprimirOrden;
