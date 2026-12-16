@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261203b";
+var APP_VERSION = "20261215a";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -3396,7 +3396,7 @@ function renderHist() {
   if (q) {
     const terms = q.split(' ').filter(Boolean);
     f = f.filter(m => {
-      const texto = ((m.pn||'')+' '+(m.desc||'')).toLowerCase();
+      const texto = ((m.pn||'')+' '+(m.desc||'')+' '+(m.ref||m.referencia||'')+' '+(m.pallet||'')+' '+(m.maq||'')).toLowerCase();
       return terms.every(t => texto.includes(t));
     });
   }
@@ -3416,6 +3416,14 @@ function movHTML(m) {
   else if (tipoNorm==='E' && /^GH69/i.test(m.pn||'') && !ref) badge=' · <span style="color:var(--red)">⚠️ sin etiqueta de línea</span>';
   if (m.revertido) badge+=' · <span style="color:#f5a623">↩ '+_lr().tagRev+'</span>';
   else if (m.origen==='REVERSION') badge+=' · <span style="color:#f5a623">↩ '+_lr().tagReversion+'</span>';
+  /* [2026-12-15] Bajo la entrada del pallet se listan los hijos que se descontaron al recibirlo (Sheet, Chip Board, Set Pad, etc.) */
+  let hijosHTML='';
+  if (m.origen==='LINEA' && m.pallet) {
+    const hs = movs.filter(x => x.origen==='MEDIO_PROCESO' && x.pallet===m.pallet && !x.revertido);
+    const TH = {es:'➖ Hijos descontados',en:'➖ Components deducted',ko:'➖ 차감된 부품'}, TF = {es:'faltó',en:'missing',ko:'부족'};
+    const L = (typeof IMS_LANG!=='undefined' && TH[IMS_LANG]) ? IMS_LANG : 'es';
+    if (hs.length) hijosHTML = '<div style="margin-top:5px;font-size:11px;color:var(--red);line-height:1.5"><b>'+TH[L]+':</b><br>' + hs.map(x => (x.pn||'')+' · '+(x.desc||'')+'  -'+(Number(x.qty)||0).toLocaleString()+((Number(x.faltante)||0)>0?' <span style="color:#f5a623">('+TF[L]+' '+Number(x.faltante).toLocaleString()+')</span>':'')).join('<br>') + '</div>';
+  }
   let btnRev='';
   if (user && user.role==='admin' && m.pallet && !m.revertido && (m.origen==='LINEA'||m.origen==='MEDIO_PROCESO'))
     btnRev='<div style="margin-top:5px"><button onclick="event.stopPropagation();revertirPallet(\''+String(m.pallet).replace(/[^\w\-\.]/g,'')+'\')" style="padding:4px 10px;border-radius:6px;border:1px solid #f5a623;background:transparent;color:#f5a623;font-size:11px;font-weight:600;cursor:pointer">↩ '+_lr().btn+'</button></div>';
@@ -3423,7 +3431,7 @@ function movHTML(m) {
   const cols={E:'mb-E',S:'mb-S',T:'mb-T',A:'mb-A',INI:'mb-T'};
   const qc={E:'color:var(--green)',S:'color:var(--red)',T:'color:var(--accent)',A:'color:#f5a623'};
   const signs={E:'+',S:'-',T:'→',A:(m.signo==='+'?'+':'-')};
-  return '<div class="mc"><div class="mb '+(cols[tipoNorm]||'mb-T')+'">'+(icons[tipoNorm]||'🔄')+'</div><div style="flex:1;min-width:0"><div class="mc-t">'+(m.pn||'–')+'</div><div class="mc-d">'+(m.desc||'')+' · '+(m.familia||'')+' · '+usr+'</div><div class="mc-l">📍 '+loc+' · '+fmtDate(m.fecha)+(ref?' · '+ref:'')+badge+'</div>'+btnRev+'</div><div class="mc-q" style="'+(qc[tipoNorm]||'')+'">'+(signs[tipoNorm]||'')+qty+'</div></div>';
+  return '<div class="mc"><div class="mb '+(cols[tipoNorm]||'mb-T')+'">'+(icons[tipoNorm]||'🔄')+'</div><div style="flex:1;min-width:0"><div class="mc-t">'+(m.pn||'–')+'</div><div class="mc-d">'+(m.desc||'')+' · '+(m.familia||'')+' · '+usr+'</div><div class="mc-l">📍 '+loc+' · '+fmtDate(m.fecha)+(ref?' · '+ref:'')+badge+'</div>'+hijosHTML+btnRev+'</div><div class="mc-q" style="'+(qc[tipoNorm]||'')+'">'+(signs[tipoNorm]||'')+qty+'</div></div>';
 }
 
 // Exporta el historial (Historial > Excel) respetando el filtro de tipo y la búsqueda actuales
@@ -3438,7 +3446,7 @@ function exportHistExcel() {
   if (q) {
     const terms = q.split(' ').filter(Boolean);
     f = f.filter(m => {
-      const texto = ((m.pn||'')+' '+(m.desc||'')).toLowerCase();
+      const texto = ((m.pn||'')+' '+(m.desc||'')+' '+(m.ref||m.referencia||'')+' '+(m.pallet||'')+' '+(m.maq||'')).toLowerCase();
       return terms.every(t => texto.includes(t));
     });
   }
