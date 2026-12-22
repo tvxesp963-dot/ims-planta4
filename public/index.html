@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261215b";
+var APP_VERSION = "20261221b";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -2735,6 +2735,12 @@ async function _descontarP3Una(pn, qty, palletId){
     q.forEach(function(d){ cand.push({ref:d.ref, id:d.id, d:d.data()}); });
     // [2026-12-03] Si no está escrito igual en P3 (espacios, minúsculas), se busca en todo el IMS P3 sin importar eso: TODAS las líneas del código (cada descripción)
     if(!cand.length){ q=await db.collection('planta3_inventario').get(); q.forEach(function(d){ if(nPn(d.data().pn)===nPn(pn)) cand.push({ref:d.ref, id:d.id, d:d.data()}); }); }
+    // [2026-12-21] Un Bundle y su MANUAL BUNDLE (instructivo) comparten el mismo N° de parte GH90 en el IMS P3. Si el pallet es un Bundle,
+    // NUNCA se descuenta de la línea MANUAL (es otro material: el instructivo que P3 usa para armar). Si P3 no tiene línea de Bundle, no hay nada que descontar.
+    { const descPal=String((pd.exists&&pd.data().desc)||'').toUpperCase();
+      if(descPal.indexOf('MANUAL')<0){ for(let i=cand.length-1;i>=0;i--){ if(String(cand[i].d.desc||'').toUpperCase().indexOf('MANUAL')>=0) cand.splice(i,1); } }
+      if(!cand.length && descPal.indexOf('MANUAL')<0){ await pr.set({p3Salida:{directo:true, docId:'', qty:0, pn:pn, fecha:new Date().toISOString(), por:(user&&user.name)||'', nota:'P3 sin linea de Bundle (solo MANUAL)'}},{merge:true}); return {ok:true, directo:true, msg:_t3('directo',{id:palletId, pn:pn, n:'0'})}; }
+    }
     const pdd0=pd.exists?pd.data():{}, pasoP30=(pdd0.recepciones||[]).some(function(r){ return r && r.planta==='P3'; }) || pdd0.recibidoEn==='P3';
     if(!cand.length && !pasoP30){ await pr.set({p3Salida:{directo:true, docId:'', qty:0, pn:pn, fecha:new Date().toISOString(), por:(user&&user.name)||''}},{merge:true}); return {ok:true, directo:true, msg:_t3('directo',{id:palletId, pn:pn, n:'0'})}; }
     if(!cand.length) return {ok:false, msg:_t3('sinPN',{pn:pn})};
@@ -3171,7 +3177,8 @@ var scanPallet=null;
 var PALLET_DEST='IMS P4';
 // [2026-11-27] Pallets que vienen de Planta 1: su destino real es la planta a la que se envían ("ENVIAR A" de la etiqueta,
 // sale de la columna Destino del BOM). La hoja de P1 trae destino "IMS P1" (origen); aquí se toma "IMS " + enviarA.
-function destPallet(p){ return (p && p.planta==='P1' && p.enviarA) ? 'IMS '+p.enviarA : ((p && p.destino) || ''); }
+// [2026-12-21] Pallets de las líneas de Bundle de P3 (B1, B2, Pre-Kit) son para P4 aunque su hoja vieja diga "IMS P3"
+function destPallet(p){ if(p && p.planta==='P3' && ['B1','B2','PRE-KIT'].indexOf(String(p.maquina||'').toUpperCase())>=0) return 'IMS P4'; return (p && p.planta==='P1' && p.enviarA) ? 'IMS '+p.enviarA : ((p && p.destino) || ''); }
 
 
 /* ¿Esta parte sale de S1–S5 o Zhongke? (tiene pallets de esas máquinas) → solo entra por escaneo de etiqueta */
@@ -3318,6 +3325,14 @@ async function aplicarPallet(parts){
       if(/MANUAL/i.test(String(p.desc||''))){ limpiarFormMov(); alert(_tMan(id)); return; }
       if(p.status==='RECEIVED' && !(p.recibidoEn && p.recibidoEn!=='P4')){ limpiarFormMov(); alert('⚠️ El pallet '+id+' YA fue escaneado'+(p.recibidoFecha?' el '+new Date(p.recibidoFecha).toLocaleString():'')+(p.recibidoPor?' por '+p.recibidoPor:'')+'.\n\nNo se registra de nuevo.'); return; }
       else if(p.status==='VOID'){ limpiarFormMov(); alert('⚠️ El pallet '+id+' está ANULADO. No se puede recibir.'); return; }
+      // [2026-12-21] Flujo de Bundle de P3 (B1, B2, Pre-Kit): 1) entrada en IMS P3  2) entrada en IMS P4. No se puede saltar el escaneo de P3.
+      else if(p.planta==='P3' && ['B1','B2','PRE-KIT'].indexOf(String(p.maquina||'').toUpperCase())>=0 && p.status!=='RECEIVED'){
+        limpiarFormMov();
+        alert(({es:'⛔ El pallet '+id+' (Bundle '+(p.maquina||'')+' · '+(p.parte||'')+' · '+(p.qty||'')+' pzas) TODAVÍA NO SE ESCANEA EN IMS P3.\n\nEl proceso es: 1) Planta 3 lo escanea en su IMS P3 (entrada a P3)  2) se envía y P4 lo escanea aquí.\n\nPide a Planta 3 que lo escanee primero. No se registró nada.',
+                en:'⛔ Pallet '+id+' (Bundle '+(p.maquina||'')+' · '+(p.parte||'')+' · '+(p.qty||'')+' pcs) HAS NOT BEEN SCANNED IN IMS P3 YET.\n\nProcess: 1) Plant 3 scans it in IMS P3 (P3 entry)  2) it is shipped and P4 scans it here.\n\nAsk Plant 3 to scan it first. Nothing was recorded.',
+                ko:'⛔ 팔레트 '+id+' (번들 '+(p.maquina||'')+' · '+(p.parte||'')+' · '+(p.qty||'')+'개)는 아직 IMS P3에서 스캔되지 않았습니다.\n\n절차: 1) 3공장이 IMS P3에서 스캔(P3 입고)  2) 출하 후 4공장이 여기서 스캔.\n\n3공장에 먼저 스캔을 요청하세요. 기록된 것이 없습니다.'})[IMS_LANG]||'');
+        return;
+      }
       else if(p.status==='RECEIVED') toast('📦 Pallet recibido antes en '+p.recibidoEn+': se registrará como entrada a P4','info');
       else if(destPallet(p)&&destPallet(p)!==PALLET_DEST) toast('⚠️ Este pallet es para '+destPallet(p),'err');
     }
