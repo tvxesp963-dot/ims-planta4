@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261222b";
+var APP_VERSION = "20261222c";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -2526,6 +2526,25 @@ async function doMov(){
   catch(e){ console.error(e); toast('❌ Error al registrar: '+(e&&e.message?e.message:e),'err'); }
   finally { clearTimeout(wd); _movBusy=false; }
 }
+/* [2026-12-22] REGLA: una etiqueta se escanea UNA SOLA VEZ por planta (una en IMS P3 y una en IMS P4).
+   Antes, si P3 volvía a escanear un pallet que P4 ya tenía, P4 podía sumarlo otra vez. Si de verdad hay que repetirlo, un admin usa ↩ Revertir. */
+function _yaEscaneadoEn(p, planta){
+  if(!p) return null;
+  if(p.status==='RECEIVED' && p.recibidoEn===planta) return {por:p.recibidoPor||'', fecha:p.recibidoFecha||''};
+  var r=(p.recepciones||[]).filter(function(x){ return x && x.planta===planta; }).pop();
+  return r ? {por:r.por||'', fecha:r.fecha||''} : null;
+}
+function _msgUnaVez(id, planta, r, enP4){
+  var q=[r&&r.por, r&&r.fecha?new Date(r.fecha).toLocaleString():''].filter(Boolean).join(' · ');
+  var T=enP4 ? {
+    es:'El pallet '+id+' ya lo recibió Planta 4'+(q?' ('+q+')':'')+'. No se puede recibir en Planta 3. No se registró nada.\n\nSi el pallet regresó físicamente a P3, un administrador debe usar ↩ Revertir en el IMS P4 antes de escanearlo aquí.',
+    en:'Pallet '+id+' was already received by Plant 4'+(q?' ('+q+')':'')+'. It cannot be received in Plant 3. Nothing was recorded.\n\nIf the pallet physically returned to P3, an administrator must use ↩ Revert in IMS P4 before scanning it here.',
+    ko:'팔레트 '+id+'은(는) 이미 4공장에서 입고되었습니다'+(q?' ('+q+')':'')+'. 3공장에서 입고할 수 없으며 기록된 내용이 없습니다.\n\n팔레트가 실제로 3공장으로 돌아왔다면 관리자가 IMS P4에서 ↩ 되돌리기를 먼저 해야 합니다.' } : {
+    es:'La etiqueta '+id+' ya se escaneó en '+planta+(q?' ('+q+')':'')+'. Cada etiqueta se escanea una sola vez por planta. No se registró nada.',
+    en:'Label '+id+' was already scanned in '+planta+(q?' ('+q+')':'')+'. Each label can be scanned only once per plant. Nothing was recorded.',
+    ko:'라벨 '+id+'은(는) 이미 '+planta+'에서 스캔되었습니다'+(q?' ('+q+')':'')+'. 라벨은 공장별로 한 번만 스캔할 수 있습니다. 기록된 내용이 없습니다.' };
+  return T[IMS_LANG]||T.es;
+}
 // Reclama el pallet de forma atómica: solo UNA persona/escaneo puede pasarlo de PENDING a RECEIVED
 let _recepcionPrevia = null; // si el pallet ya venía recibido de otra planta (ej. P3), guarda ese dato por si hay que deshacer
 async function reclamarPallet(){
@@ -2555,6 +2574,7 @@ async function reclamarPallet(){
         if(st==='RECEIVED' && d.data().recibidoEn && d.data().recibidoEn!=='P4'){
           // Ya lo recibió otra planta (ej. P3) y ahora llega a P4: es una segunda entrada válida, se conserva el historial
           const dd=d.data();
+          const ya=_yaEscaneadoEn(dd,'P4'); if(ya) return {ok:false,msg:_msgUnaVez(scanPallet.id,'IMS P4',ya)};
           const hist=(dd.recepciones||[]).concat([{planta:dd.recibidoEn, por:dd.recibidoPor||'', fecha:dd.recibidoFecha||''}]);
           _recepcionPrevia={id:scanPallet.id, recibidoEn:dd.recibidoEn, recibidoPor:dd.recibidoPor||'', recibidoFecha:dd.recibidoFecha||'', recepciones:dd.recepciones||[]};
           tx.update(ref,{status:'RECEIVED',recibidoEn:'P4',recibidoPor:por,recibidoFecha:ahora,recepciones:hist});
@@ -3346,6 +3366,7 @@ async function aplicarPallet(parts){
                 ko:'⛔ 팔레트 '+id+' (번들 '+(p.maquina||'')+' · '+(p.parte||'')+' · '+(p.qty||'')+'개)는 아직 IMS P3에서 스캔되지 않았습니다.\n\n절차: 1) 3공장이 IMS P3에서 스캔(P3 입고)  2) 출하 후 4공장이 여기서 스캔.\n\n3공장에 먼저 스캔을 요청하세요. 기록된 것이 없습니다.'})[IMS_LANG]||'');
         return;
       }
+      else if(p.status==='RECEIVED' && _yaEscaneadoEn(p,'P4')){ limpiarFormMov(); alert('⛔ '+_msgUnaVez(id,'IMS P4',_yaEscaneadoEn(p,'P4'))); return; }
       else if(p.status==='RECEIVED') toast('📦 Pallet recibido antes en '+p.recibidoEn+': se registrará como entrada a P4','info');
       else if(destPallet(p)&&destPallet(p)!==PALLET_DEST) toast('⚠️ Este pallet es para '+destPallet(p),'err');
     }
