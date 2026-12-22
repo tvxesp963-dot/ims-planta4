@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261221b";
+var APP_VERSION = "20261221c";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -2735,10 +2735,11 @@ async function _descontarP3Una(pn, qty, palletId){
     q.forEach(function(d){ cand.push({ref:d.ref, id:d.id, d:d.data()}); });
     // [2026-12-03] Si no está escrito igual en P3 (espacios, minúsculas), se busca en todo el IMS P3 sin importar eso: TODAS las líneas del código (cada descripción)
     if(!cand.length){ q=await db.collection('planta3_inventario').get(); q.forEach(function(d){ if(nPn(d.data().pn)===nPn(pn)) cand.push({ref:d.ref, id:d.id, d:d.data()}); }); }
-    // [2026-12-21] Un Bundle y su MANUAL BUNDLE (instructivo) comparten el mismo N° de parte GH90 en el IMS P3. Si el pallet es un Bundle,
-    // NUNCA se descuenta de la línea MANUAL (es otro material: el instructivo que P3 usa para armar). Si P3 no tiene línea de Bundle, no hay nada que descontar.
-    { const descPal=String((pd.exists&&pd.data().desc)||'').toUpperCase();
-      if(descPal.indexOf('MANUAL')<0){ for(let i=cand.length-1;i>=0;i--){ if(String(cand[i].d.desc||'').toUpperCase().indexOf('MANUAL')>=0) cand.splice(i,1); } }
+    // [2026-12-21] Regla de nivel: el Bundle que llega a P4 es el NIVEL 1; los otros renglones del mismo GH90 en el IMS P3 (MANUAL BUNDLE,
+    // "LIT BUNDLE"…) son NIVEL 2 = componente para armar el Bundle. Solo se descuenta del renglón con la MISMA descripción del pallet.
+    // Si P3 no tiene ese renglón, no hay nada que descontar (nunca se toca el nivel 2).
+    { const descPal=String((pd.exists&&pd.data().desc)||'').toUpperCase(), nDs=function(x){ return String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,''); };
+      if(descPal.indexOf('MANUAL')<0 && /^GH90/i.test(String(pn))){ for(let i=cand.length-1;i>=0;i--){ if(nDs(cand[i].d.desc)!==nDs(descPal)) cand.splice(i,1); } }
       if(!cand.length && descPal.indexOf('MANUAL')<0){ await pr.set({p3Salida:{directo:true, docId:'', qty:0, pn:pn, fecha:new Date().toISOString(), por:(user&&user.name)||'', nota:'P3 sin linea de Bundle (solo MANUAL)'}},{merge:true}); return {ok:true, directo:true, msg:_t3('directo',{id:palletId, pn:pn, n:'0'})}; }
     }
     const pdd0=pd.exists?pd.data():{}, pasoP30=(pdd0.recepciones||[]).some(function(r){ return r && r.planta==='P3'; }) || pdd0.recibidoEn==='P3';
