@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261221c";
+var APP_VERSION = "20261222b";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -1332,6 +1332,10 @@ const COMP_MEDIO = {
 };
 /* Componentes extra del BOTTOM: se descuentan SOLO si existen en el BOM del modelo ("donde aplique"). */
 const COMP_MEDIO_OPC = {
+  /* [2026-12-22] Top Pad: se ensambla en el Gift Top (Zhongke y semiautomáticas). Set Pad / Phone Pad (Bottom) y Manual Pad (Bundle) no entran aquí. */
+  'GIFT BOX (TOP)': [
+    {nombre:'TOP PAD', todas:true, match:function(b){ var d=String(b.desc||'').trim().toUpperCase(); return /\bPAD\b/.test(d) && !/SET PAD|PHONE PAD|MANUAL|SHEET|CHIP/.test(d) && (/\bTOP\b/.test(d) || /GIFT BOX/.test(b._grupo||'')); }}
+  ],
   'LOWER BOX (BOTTOM)': [
     {nombre:'SET PAD / PHONE PAD', match:function(b){ var d=String(b.desc||'').trim().toUpperCase(); return d.indexOf('SET PAD')>=0 || d.indexOf('PHONE PAD')>=0; }},
     {nombre:'PULP TRAY',           match:function(b){ return String(b.desc||'').trim().toUpperCase().indexOf('PULP TRAY')>=0; }},
@@ -1344,6 +1348,8 @@ async function bomActivoMedio(){
   if (_bomMedioCache && (Date.now() - _bomMedioCache.t) < 600000) return _bomMedioCache.bom;
   const d = await db.collection('bom_simulator_p4').doc('bom_activo').get();
   const bom = d.exists ? JSON.parse(d.data().bom || '[]') : [];
+  let _sm = null, _g = '';   /* _grupo = descripción del nivel 1 del que cuelga cada renglón */
+  bom.forEach(function(b){ if (b.sm !== _sm) { _sm = b.sm; _g = ''; } if (b.isLevel1 || b.level === 1) _g = String(b.desc || '').trim().toUpperCase(); b._grupo = _g; });
   _bomMedioCache = {t: Date.now(), bom: bom};
   return bom;
 }
@@ -1383,14 +1389,16 @@ async function planComponentesMedio(item, qty, modelo){
     plan.comps.push({it: it, fila: fila, dsc: dsc, antes: a0, aplicado: aplicado, faltante: qty - aplicado});
     if (qty - aplicado > 0) plan.problemas.push(fila.pn + ' ' + dsc + ': solo hay ' + a0.toLocaleString() + ' y se necesitan ' + qty.toLocaleString() + ' (quedará en 0, faltan ' + (qty - aplicado).toLocaleString() + ').');
   }
-  /* Extras del Bottom (Set Pad / Pulp Tray / Back Sticker / Galleta): solo los que existan en el BOM del modelo */
+  /* Extras del Top (Top Pad) y del Bottom (Set Pad / Pulp Tray / Back Sticker / Galleta): solo los que existan en el BOM del modelo */
   const opc = COMP_MEDIO_OPC[dsc0] || [];
   for (const o of opc) {
     const filas = bom.filter(b => b.pn && mismoModelo(b) && o.match(b));
     const uniq = []; filas.forEach(f => { if (!uniq.some(u => nU(u.pn) === nU(f.pn) && nU(u.desc) === nU(f.desc))) uniq.push(f); });
     if (!uniq.length) continue;   /* no aplica a este modelo (p.ej. S947 lleva Pulp Tray y no Set Pad) */
-    if (uniq.length > 1) { plan.problemas.push(o.nombre + ': el BOM del modelo ' + modelo + ' trae ' + uniq.length + ' renglones (' + uniq.map(u => u.pn).join(', ') + '): NO se descontará, hazlo con un AJUSTE.'); continue; }
-    const fila = uniq[0];
+    /* todas:true = el modelo puede llevar varias piezas distintas (2 Top Pad): se descuenta cada N° de parte. Si se repite el mismo N° de parte, es ambiguo. */
+    const varias = o.todas && new Set(uniq.map(u => nU(u.pn))).size === uniq.length;
+    if (uniq.length > 1 && !varias) { plan.problemas.push(o.nombre + ': el BOM del modelo ' + modelo + ' trae ' + uniq.length + ' renglones (' + uniq.map(u => u.pn).join(', ') + '): NO se descontará, hazlo con un AJUSTE.'); continue; }
+    for (const fila of uniq) {
     const cand = items.filter(i => nU(i.pn) === nU(fila.pn) && nU(i.desc) === nU(fila.desc));
     if (cand.length !== 1) { plan.problemas.push(fila.pn + ' ' + o.nombre + ': ' + (cand.length ? 'está duplicado' : 'no existe') + ' en el IMS, NO se descontará.'); continue; }
     const it = cand[0];
@@ -1398,8 +1406,12 @@ async function planComponentesMedio(item, qty, modelo){
     const aplicado = Math.min(qty, Math.max(0, a0));
     plan.comps.push({it: it, fila: fila, dsc: it.desc || o.nombre, antes: a0, aplicado: aplicado, faltante: qty - aplicado});
     if (qty - aplicado > 0) plan.problemas.push(fila.pn + ' ' + o.nombre + ': solo hay ' + a0.toLocaleString() + ' y se necesitan ' + qty.toLocaleString() + ' (quedará en 0, faltan ' + (qty - aplicado).toLocaleString() + ').');
+    }
   }
   if (dsc0 === 'LOWER BOX (BOTTOM)' && !bom.some(b => b.pn && mismoModelo(b) && /SET PAD|PHONE PAD|PULP TRAY/.test(nU(b.desc)))) plan.problemas.push('El BOM del modelo ' + modelo + ' no trae Set Pad / Phone Pad ni Pulp Tray (NO se descontarán). Revisa el BOM cargado.');
+  /* S952 / S957 llevan Top Pad: si el BOM no lo trae, se avisa en vez de callarlo */
+  if (dsc0 === 'GIFT BOX (TOP)' && /S95[27]/.test(nU(modelo)) && !bom.some(b => b.pn && mismoModelo(b) && COMP_MEDIO_OPC[dsc0][0].match(b)))
+    plan.problemas.push(({es:'El BOM del modelo {m} no trae Top Pad (NO se descontará). Revisa el BOM cargado.', en:'The BOM for model {m} has no Top Pad (it will NOT be deducted). Check the loaded BOM.', ko:'모델 {m}의 BOM에 Top Pad가 없습니다(차감되지 않음). 업로드된 BOM을 확인하세요.'}[IMS_LANG] || 'El BOM del modelo {m} no trae Top Pad (NO se descontará). Revisa el BOM cargado.').replace('{m}', modelo));
   return plan;
 }
 function textoPlanMedio(item, qty, palletId, plan){
