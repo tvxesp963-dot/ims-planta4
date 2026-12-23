@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261222d";
+var APP_VERSION = "20261222e";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -2600,6 +2600,14 @@ function _msgUnaVez(id, planta, r, enP4){
     ko:'라벨 '+id+'은(는) 이미 '+planta+'에서 스캔되었습니다'+(q?' ('+q+')':'')+'. 라벨은 공장별로 한 번만 스캔할 수 있습니다. 기록된 내용이 없습니다.' };
   return T[IMS_LANG]||T.es;
 }
+// [2026-12-22] Regla P3 → P4: TODO pallet de P3, de cualquier línea, se escanea PRIMERO en IMS P3 y después aquí.
+function _faltaP3(id,p){ if(!p) return /(^|[-_])P3[-_]/i.test(String(id||'')); return p.planta==='P3' && p.status!=='RECEIVED' && p.status!=='VOID'; }   // sin registro del pallet: se reconoce por su número
+function _msgFaltaP3(id,p){
+  p=p||{}; var q=[p.desc,p.maquina,p.parte].filter(Boolean).join(' · ');
+  return ({es:'⛔ El pallet '+id+(q?' ('+q+')':'')+' TODAVÍA NO SE ESCANEA EN IMS P3.\n\nEl proceso es:\n1) Planta 3 lo escanea en su IMS P3 (entrada a P3)\n2) Se envía y P4 lo escanea aquí.\n\nPide a Planta 3 que lo escanee primero.',
+    en:'⛔ Pallet '+id+(q?' ('+q+')':'')+' HAS NOT BEEN SCANNED IN IMS P3 YET.\n\nProcess:\n1) Plant 3 scans it in IMS P3 (P3 entry)\n2) It is shipped and P4 scans it here.\n\nAsk Plant 3 to scan it first.',
+    ko:'⛔ 팔레트 '+id+(q?' ('+q+')':'')+'은(는) 아직 IMS P3에서 스캔되지 않았습니다.\n\n절차:\n1) 3공장이 IMS P3에서 스캔 (P3 입고)\n2) 출하 후 4공장이 여기서 스캔\n\n3공장에 먼저 스캔을 요청하세요.'})[IMS_LANG]||'';
+}
 // Reclama el pallet de forma atómica: solo UNA persona/escaneo puede pasarlo de PENDING a RECEIVED
 let _recepcionPrevia = null; // si el pallet ya venía recibido de otra planta (ej. P3), guarda ese dato por si hay que deshacer
 async function reclamarPallet(){
@@ -2641,9 +2649,11 @@ async function reclamarPallet(){
         }
         if(st==='RECEIVED') return {ok:false,msg:'Pallet '+scanPallet.id+' YA fue escaneado'+(d.data().recibidoFecha?' el '+new Date(d.data().recibidoFecha).toLocaleString():'')+(d.data().recibidoPor?' por '+d.data().recibidoPor:'')+' — no se registra de nuevo'};
         if(st==='VOID') return {ok:false,msg:'Pallet '+scanPallet.id+' está ANULADO — no se puede recibir'};
+        if(_faltaP3(scanPallet.id,d.data())) return {ok:false,msg:_msgFaltaP3(scanPallet.id,d.data())};
         tx.update(ref,{status:'RECEIVED',recibidoEn:'P4',recibidoPor:por,recibidoFecha:ahora});
         return {ok:true,maq:d.data().maquina||'',modelo:d.data().modelo||'',planta:d.data().planta||''};
       } else {
+        if(_faltaP3(scanPallet.id,null)) return {ok:false,msg:_msgFaltaP3(scanPallet.id,null)};
         tx.set(ref,{status:'RECEIVED',recibidoEn:'P4',recibidoPor:por,recibidoFecha:ahora,creadoDesdeIMS:true});
       }
       return {ok:true,maq:''};
@@ -3419,17 +3429,16 @@ async function aplicarPallet(parts){
       else if(p.status==='RECEIVED' && !(p.recibidoEn && p.recibidoEn!=='P4')){ limpiarFormMov(); _palNo(id,'⚠️ El pallet '+id+' YA fue escaneado'+(p.recibidoFecha?' el '+new Date(p.recibidoFecha).toLocaleString():'')+(p.recibidoPor?' por '+p.recibidoPor:'')+'.\n\nNo se registra de nuevo.'); return; }
       else if(p.status==='VOID'){ limpiarFormMov(); _palNo(id,'⚠️ El pallet '+id+' está ANULADO. No se puede recibir.'); return; }
       // [2026-12-21] Flujo de Bundle de P3 (B1, B2, Pre-Kit): 1) entrada en IMS P3  2) entrada en IMS P4. No se puede saltar el escaneo de P3.
-      else if(p.planta==='P3' && ['B1','B2','PRE-KIT'].indexOf(String(p.maquina||'').toUpperCase())>=0 && p.status!=='RECEIVED'){
+      else if(_faltaP3(id,p)){
         limpiarFormMov();
-        _palNo(id,({es:'⛔ El pallet '+id+' (Bundle '+(p.maquina||'')+' · '+(p.parte||'')+' · '+(p.qty||'')+' pzas) TODAVÍA NO SE ESCANEA EN IMS P3.\n\nEl proceso es: 1) Planta 3 lo escanea en su IMS P3 (entrada a P3)  2) se envía y P4 lo escanea aquí.\n\nPide a Planta 3 que lo escanee primero. No se registró nada.',
-                en:'⛔ Pallet '+id+' (Bundle '+(p.maquina||'')+' · '+(p.parte||'')+' · '+(p.qty||'')+' pcs) HAS NOT BEEN SCANNED IN IMS P3 YET.\n\nProcess: 1) Plant 3 scans it in IMS P3 (P3 entry)  2) it is shipped and P4 scans it here.\n\nAsk Plant 3 to scan it first. Nothing was recorded.',
-                ko:'⛔ 팔레트 '+id+' (번들 '+(p.maquina||'')+' · '+(p.parte||'')+' · '+(p.qty||'')+'개)는 아직 IMS P3에서 스캔되지 않았습니다.\n\n절차: 1) 3공장이 IMS P3에서 스캔(P3 입고)  2) 출하 후 4공장이 여기서 스캔.\n\n3공장에 먼저 스캔을 요청하세요. 기록된 것이 없습니다.'})[IMS_LANG]||'');
+        _palNo(id,_msgFaltaP3(id,p));
         return;
       }
       else if(p.status==='RECEIVED' && _yaEscaneadoEn(p,'P4')){ limpiarFormMov(); _palNo(id,_msgUnaVez(id,'IMS P4',_yaEscaneadoEn(p,'P4'))); return; }
       else if(p.status==='RECEIVED') toast('📦 Pallet recibido antes en '+p.recibidoEn+': se registrará como entrada a P4','info');
       else if(destPallet(p)&&destPallet(p)!==PALLET_DEST) av=_tPal('otra',{d:destPallet(p)});
     }
+    if(d && !d.exists && _faltaP3(id,null)){ limpiarFormMov(); _palNo(id,_msgFaltaP3(id,null)); return; }
     // ¿Ya se dio entrada manual a este pallet (misma parte y cantidad, sin etiqueta)? Ligarlo SIN sumar otra vez
     const cand=buscarEntradaManual(parts[0],q,parts[1]);
     if(cand && confirm(txtLigar(cand,id,q))){
