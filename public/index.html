@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261222e";
+var APP_VERSION = "20261228a";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -413,6 +413,8 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
           <option value="Línea ASSY1" id="t-optASSY1">🔧 Línea ASSY1</option>
           <option value="Línea VC" id="t-optVC">✅ Línea VC</option>
           <option value="Zhongke" id="t-optZhongke">🔬 Zhongke</option>
+          <option value="Zhongke 2">🔬 Zhongke 2</option>
+          <option value="Zhongke 3">🔬 Zhongke 3</option>
           <option value="Cuarentena" id="t-optCuarentena">⚠️ Cuarentena</option>
           <option value="Producción Terminada" id="t-optProdTerm">🎯 Prod. Terminada</option>
         </select>
@@ -3020,7 +3022,7 @@ function getStep(item) {
   const loc = item.ubicacion||'Almacén';
   if (loc.includes('Terminada')) return 4;
   if (loc==='Cuarentena') return 3;
-  if (loc.startsWith('Línea')||loc==='Zhongke') return 1;
+  if (loc.startsWith('Línea')||loc.startsWith('Zhongke')) return 1;
   if (item.salidas>0&&item.actual===0) return 4;
   if (item.salidas>0) return 2;
   return 0;
@@ -3047,8 +3049,8 @@ function renderTraz() {
   }).join('');
 }
 function renderLocMap() {
-  const zones = ['Almacén','Línea S1','Línea S2','Línea S3','Línea S4','Línea ASSY1','Línea VC','Zhongke','Cuarentena','Producción Terminada'];
-  const icons = {'Almacén':'📦','Línea S1':'🏭','Línea S2':'🏭','Línea S3':'🏭','Línea S4':'🏭','Línea ASSY1':'🔧','Línea VC':'✅','Zhongke':'🔬','Cuarentena':'⚠️','Producción Terminada':'🎯'};
+  const zones = ['Almacén','Línea S1','Línea S2','Línea S3','Línea S4','Línea ASSY1','Línea VC','Zhongke','Zhongke 2','Zhongke 3','Cuarentena','Producción Terminada'];
+  const icons = {'Almacén':'📦','Línea S1':'🏭','Línea S2':'🏭','Línea S3':'🏭','Línea S4':'🏭','Línea ASSY1':'🔧','Línea VC':'✅','Zhongke':'🔬','Zhongke 2':'🔬','Zhongke 3':'🔬','Cuarentena':'⚠️','Producción Terminada':'🎯'};
   const counts = {};
   zones.forEach(z=>counts[z]=0);
   items.forEach(i=>{ const z=i.ubicacion||'Almacén'; if(counts[z]!==undefined) counts[z]+=i.actual; });
@@ -3293,7 +3295,7 @@ async function esPiezaDeLinea(pn){
     const q = await db.collection('pallets_medio').where('parte','==',pn).limit(60).get();
     q.forEach(function(d){
       const m = String((d.data()||{}).maquina||'').trim();
-      if (/^(S[1-5]|Zhongke)$/i.test(m)) r = true;      // sale de S1–S5 / Zhongke → solo por QR
+      if (/^(S[1-5]|Zhongke( ?[23])?)$/i.test(m)) r = true;      // sale de S1–S5 / Zhongke → solo por QR
       if (/^VC[12]$/i.test(m)) esVC = true;              // VC1 / VC2 → captura manual como antes
     });
     if (esVC) r = false;
@@ -3784,7 +3786,7 @@ function stockPlanIMS(m){
 /* Todas las órdenes del plan en una lista plana (una línea puede traer varios modelos) */
 function lineasPlanIMS(){
   const lineas = (planActivo && planActivo.lineas) || {};
-  const orden = ['VC','VC1','VC2','S1/S2','Zhongke','S3','S4','S5','ASSY1'];
+  const orden = ['VC','VC1','VC2','S1/S2','Zhongke','Zhongke 2','Zhongke 3','S3','S4','S5','ASSY1'];
   const todas = [...orden.filter(k=>lineas[k]), ...Object.keys(lineas).filter(k=>!orden.includes(k))];
   const out = [];
   todas.forEach(linea => {
@@ -3816,15 +3818,15 @@ function renderPlanIMS() {
   document.getElementById('planFecha').textContent = 'Publicado: ' + new Date(planActivo.publicadoEn).toLocaleString('es-MX');
 
   const colores = {
-    'VC':'var(--amber)', 'S1/S2':'var(--accent)', 'Zhongke':'var(--accent)',
+    'VC':'var(--amber)', 'S1/S2':'var(--accent)', 'Zhongke':'var(--accent)', 'Zhongke 2':'var(--accent)', 'Zhongke 3':'var(--accent)',
     'S3':'#00B8A0', 'S4':'#7C5CBF', 'ASSY1':'var(--green)'
   };
-  const iconos = {'VC':'⚙️','S1/S2':'🏭','Zhongke':'🤖','S3':'🏭','S4':'🏭','ASSY1':'✅'};
+  const iconos = {'VC':'⚙️','S1/S2':'🏭','Zhongke':'🤖','Zhongke 2':'🤖','Zhongke 3':'🤖','S3':'🏭','S4':'🏭','ASSY1':'✅'};
 
   let html = '';
   const lineas = planActivo.lineas || {};
   // Orden de visualización
-  const ordenLineas = ['VC','S1/S2','Zhongke','S3','S4','ASSY1'];
+  const ordenLineas = ['VC','S1/S2','Zhongke','Zhongke 2','Zhongke 3','S3','S4','ASSY1'];
   const todasLineas = [...ordenLineas, ...Object.keys(lineas).filter(k=>!ordenLineas.includes(k))];
   todasLineas.forEach(linea => {
     const lineaData = lineas[linea];
