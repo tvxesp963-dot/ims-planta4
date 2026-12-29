@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261229a";
+var APP_VERSION = "20261229b";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -61,6 +61,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 .tb-l{display:flex;align-items:center;gap:8px}
 .tb-logo{font-family:'Rajdhani',sans-serif;font-size:15px;font-weight:700;color:var(--accent);letter-spacing:1px}
 .tb-r{display:flex;align-items:center;gap:6px}
+@media(max-width:520px){.topbar{height:auto;min-height:0;flex-wrap:wrap;row-gap:6px;padding-top:6px;padding-bottom:6px}.tb-r{flex-wrap:wrap;row-gap:6px}}
 .lp{display:flex;align-items:center;gap:4px;background:rgba(0,230,118,.08);border:1px solid rgba(0,230,118,.2);border-radius:16px;padding:3px 8px;font-size:10px;color:var(--green);font-weight:600}
 .ld{width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
@@ -2586,13 +2587,13 @@ var _tpResp='', _tpBusy=false;
 const TP_DOC='top_pad_p4';
 const TXT_TP={
   es:{preg:'¿Este pallet ya trae el Top Pad puesto?',con:'✔ CON Top Pad',sin:'✖ SIN Top Pad',no:'Cancelar',mez:'¿Viene mezclado? Cancela y sepáralo en dos etiquetas.',nota:'SIN Top Pad: no se descuenta y queda pendiente de colocar.',noLee:'No se pudo leer el pallet. Revisa la señal y escanéalo otra vez.',noMarca:'No se pudo guardar si trae Top Pad. No se registró nada.',
-    tit:'Gift Top sin Top Pad',vacio:'No hay Gift Top pendientes de Top Pad.',pz:'pzas',col:'Top Pad colocado',cant:'Cantidad',ini:'Conteo inicial',iniT:'Conteo inicial (solo una vez)',iniN:'Cuenta los Gift Top SIN Top Pad que ya estaban en piso antes de este cambio. No incluyas los pallets de la lista de arriba. Los Top Pad sueltos se corrigen con AJUSTE.',iniF:'Capturado: {f} · {u}',stock:'en IMS',gua:'Guardar conteo',cer:'Cerrar',
+    tit:'Gift Top sin Top Pad',vacio:'No hay Gift Top pendientes de Top Pad.',pz:'pzas',col:'Top Pad colocado',cant:'Cantidad',ini:'Conteo inicial',iniT:'Conteo inicial (solo una vez)',iniN:'Una cantidad por código, con todos sus modelos juntos. Cuenta los Gift Top SIN Top Pad que ya estaban en piso antes de este cambio. No incluyas los pallets de la lista de arriba. Los Top Pad sueltos se corrigen con AJUSTE.',iniF:'Capturado: {f} · {u}',stock:'en IMS',gua:'Guardar conteo',cer:'Cerrar',
     malQ:'Escribe una cantidad entera entre 1 y {n}.',malI:'Llena todas las cantidades con un número entero, 0 o mayor.',exc:'{pn}: solo hay {n} en el IMS. Si el conteo es correcto, corrige primero el Gift Top con AJUSTE.',conf:'TOP PAD COLOCADO\n{o}\n{q} pzas\n\nSe descuenta:\n{l}\n\n¿Confirmar?',falta:'(faltan {n} en el sistema)',cambio:'El pendiente cambió. Cierra y abre de nuevo la lista.',ok:'✅ Top Pad colocado: {q}',okI:'✅ Conteo inicial guardado',confI:'¿Guardar el conteo inicial? Reemplaza el pendiente anterior del conteo inicial.',noPad:'No se puede descontar el Top Pad:',err:'No se pudo guardar: ',noBom:'El BOM activo no tiene Gift Top de S952 / S957.',lee:'Solo lectura'},
   en:{preg:'Does this pallet already have the Top Pad installed?',con:'✔ WITH Top Pad',sin:'✖ WITHOUT Top Pad',no:'Cancel',mez:'Mixed pallet? Cancel and split it into two labels.',nota:'WITHOUT Top Pad: not deducted; installation is pending.',noLee:'The pallet could not be read. Check the signal and scan it again.',noMarca:'The Top Pad answer could not be saved. Nothing was recorded.',
-    tit:'Gift Tops without Top Pad',vacio:'No Gift Tops are waiting for a Top Pad.',pz:'pcs',col:'Top Pad installed',cant:'Quantity',ini:'Initial count',iniT:'Initial count (one time only)',iniN:'Count the Gift Tops WITHOUT a Top Pad that were on the floor before this change. Do not include pallets in the list above. Correct loose Top Pads with ADJUST.',iniF:'Entered: {f} · {u}',stock:'in IMS',gua:'Save count',cer:'Close',
+    tit:'Gift Tops without Top Pad',vacio:'No Gift Tops are waiting for a Top Pad.',pz:'pcs',col:'Top Pad installed',cant:'Quantity',ini:'Initial count',iniT:'Initial count (one time only)',iniN:'One quantity per part number, all its models together. Count the Gift Tops WITHOUT a Top Pad that were on the floor before this change. Do not include pallets in the list above. Correct loose Top Pads with ADJUST.',iniF:'Entered: {f} · {u}',stock:'in IMS',gua:'Save count',cer:'Close',
     malQ:'Enter a whole quantity between 1 and {n}.',malI:'Fill in every quantity with a whole number, 0 or more.',exc:'{pn}: IMS has only {n}. If the count is right, correct the Gift Top with ADJUST first.',conf:'TOP PAD INSTALLED\n{o}\n{q} pcs\n\nTo be deducted:\n{l}\n\nConfirm?',falta:'({n} missing in the system)',cambio:'The pending quantity changed. Close and reopen the list.',ok:'✅ Top Pad installed: {q}',okI:'✅ Initial count saved',confI:'Save the initial count? It replaces the previous initial-count balance.',noPad:'The Top Pad cannot be deducted:',err:'Could not save: ',noBom:'The active BOM has no S952 / S957 Gift Top.',lee:'Read only'},
   ko:{preg:'이 팔레트에 Top Pad가 이미 부착되어 있습니까?',con:'✔ Top Pad 있음',sin:'✖ Top Pad 없음',no:'취소',mez:'혼합 팔레트입니까? 취소하고 라벨 두 개로 나누세요.',nota:'Top Pad 없음: 차감하지 않으며 부착 대기로 표시됩니다.',noLee:'팔레트를 읽을 수 없습니다. 신호를 확인하고 다시 스캔하세요.',noMarca:'Top Pad 여부를 저장하지 못했습니다. 기록된 내용이 없습니다.',
-    tit:'Top Pad 미부착 Gift Top',vacio:'Top Pad 부착 대기 중인 Gift Top이 없습니다.',pz:'개',col:'Top Pad 부착 완료',cant:'수량',ini:'초기 실사',iniT:'초기 실사 (1회만)',iniN:'이 변경 전에 현장에 있던 Top Pad 미부착 Gift Top을 세어 입력하세요. 위 목록의 팔레트는 제외하세요. 낱개 Top Pad는 조정으로 수정하세요.',iniF:'입력: {f} · {u}',stock:'IMS 재고',gua:'실사 저장',cer:'닫기',
+    tit:'Top Pad 미부착 Gift Top',vacio:'Top Pad 부착 대기 중인 Gift Top이 없습니다.',pz:'개',col:'Top Pad 부착 완료',cant:'수량',ini:'초기 실사',iniT:'초기 실사 (1회만)',iniN:'품번별로 모든 모델을 합산하여 하나의 수량을 입력하세요. 이 변경 전에 현장에 있던 Top Pad 미부착 Gift Top을 세어 입력하세요. 위 목록의 팔레트는 제외하세요. 낱개 Top Pad는 조정으로 수정하세요.',iniF:'입력: {f} · {u}',stock:'IMS 재고',gua:'실사 저장',cer:'닫기',
     malQ:'1에서 {n} 사이의 정수를 입력하세요.',malI:'모든 수량을 0 이상의 정수로 입력하세요.',exc:'{pn}: IMS 재고는 {n}개뿐입니다. 실사가 맞다면 먼저 Gift Top을 조정하세요.',conf:'TOP PAD 부착 완료\n{o}\n{q}개\n\n차감 항목:\n{l}\n\n확인하시겠습니까?',falta:'(시스템 부족 {n}개)',cambio:'대기 수량이 변경되었습니다. 목록을 닫고 다시 여세요.',ok:'✅ Top Pad 부착 완료: {q}',okI:'✅ 초기 실사 저장됨',confI:'초기 실사를 저장할까요? 이전 초기 실사 잔량을 대체합니다.',noPad:'Top Pad를 차감할 수 없습니다:',err:'저장할 수 없음: ',noBom:'현재 BOM에 S952 / S957 Gift Top이 없습니다.',lee:'읽기 전용'}
 };
 function _tTp(k,o){ var s=(TXT_TP[IMS_LANG]||TXT_TP.es)[k]||TXT_TP.es[k]||k; Object.keys(o||{}).forEach(function(x){ s=s.split('{'+x+'}').join(o[x]); }); return s; }
@@ -2621,9 +2622,18 @@ async function _tpAntes(item,qty){
   _tpResp=v; return true;
 }
 function _tpClave(pn,modelo){ return (_tpU(pn)+'_'+_tpU(modelo)).replace(/[^A-Z0-9_]/g,''); }
+function _tpCorto(m){ const x=_tpU(m).match(/S95[27]/); return x?x[0]:_tpU(m); }
 async function _tpGifts(){
-  const bom=await bomActivoMedio(), o={};
-  bom.forEach(function(b){ if(b.pn && _tpAplica(b.desc,b.sm)) o[_tpClave(b.pn,b.sm)]={pn:_tpU(b.pn),desc:_tpU(b.desc),modelo:String(b.sm).trim()}; });
+  /* [2026-12-29] Un renglón por N° de parte, con todos sus modelos juntos. Solo se separa por modelo si el BOM les pone Top Pad distintos. */
+  const bom=await bomActivoMedio(), o={}, por={}, esPad=COMP_MEDIO_OPC['GIFT BOX (TOP)'][0].match;
+  bom.forEach(function(b){ if(b.pn && _tpAplica(b.desc,b.sm)){ const p=_tpU(b.pn), m=String(b.sm).trim(); (por[p]=por[p]||{desc:_tpU(b.desc),mods:{}}).mods[m]=''; } });
+  Object.keys(por).forEach(function(p){
+    const M=por[p].mods, ms=Object.keys(M).sort();
+    ms.forEach(function(m){ M[m]=[...new Set(bom.filter(function(b){ return b.pn && _tpU(b.sm)===_tpU(m) && esPad(b); }).map(function(b){ return _tpU(b.pn)+'|'+_tpU(b.desc); }))].sort().join(','); });
+    const con=ms.filter(function(m){ return M[m]; });
+    if(new Set(con.map(function(m){ return M[m]; })).size<=1) o[_tpClave(p,'')]={pn:p,desc:por[p].desc,modelo:con[0]||ms[0],et:[...new Set(ms.map(_tpCorto))].join(' / ')};
+    else ms.forEach(function(m){ o[_tpClave(p,m)]={pn:p,desc:por[p].desc,modelo:m,et:m}; });
+  });
   return o;
 }
 function _tpStock(g){ return items.filter(function(i){ return _tpU(i.pn)===g.pn && _tpU(i.desc)===g.desc; }).reduce(function(a,i){ return a+(parseFloat(i.actual)||0); },0); }
@@ -2638,16 +2648,16 @@ async function tpAbrir(){
   const ini=(c.exists&&c.data().ini)||{}, filas=[], ver=user.role==='viewer';
   q.forEach(function(d){ const p=d.data(); if(p.status==='RECEIVED' && p.recibidoEn==='P4' && p.topPad==='SIN') filas.push({pal:d.id, n:Number(p.tpPend)||0, pn:p.parte||'', desc:p.desc||'', modelo:p.modelo||'', t:d.id}); });
   filas.sort(function(a,b){ return a.t.localeCompare(b.t); });
-  Object.keys(ini).forEach(function(k){ const g=ini[k]; if(Number(g.pend)>0) filas.unshift({ini:k, n:Number(g.pend), pn:g.pn, desc:g.desc, modelo:g.modelo, t:_tTp('ini')}); });
+  Object.keys(ini).forEach(function(k){ const g=ini[k]; if(Number(g.pend)>0) filas.unshift({ini:k, n:Number(g.pend), pn:g.pn, desc:g.desc, modelo:g.modelo, et:g.et||'', t:_tTp('ini')}); });
   tpCerrar();
   const o=document.createElement('div'); o.id='tpOv'; o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:99999;display:flex;align-items:center;justify-content:center;padding:12px';
   const inp='width:110px;padding:10px;font-size:16px;border-radius:9px;border:1px solid var(--border,#26345c);background:transparent;color:inherit', bt='background:var(--accent2,#2563eb);color:#fff;border:none;border-radius:9px;padding:11px 14px;font-size:14px;font-weight:700;cursor:pointer', mut='font-size:13px;color:var(--text2,#9fb0d6)', lin='border-top:1px solid var(--border,#26345c);padding:10px 0';
   let h='<div role="dialog" aria-modal="true" style="background:var(--bg2,#0f1830);border:1px solid var(--border,#26345c);border-radius:14px;max-width:600px;width:100%;max-height:90vh;overflow:auto;padding:16px;color:var(--text,#e8eefc)"><div style="font-weight:700;font-size:18px;margin-bottom:10px">🧩 '+_lpEsc(_tTp('tit'))+'</div>';
-  h+=filas.length?filas.map(function(f,i){ return '<div style="'+lin+'"><b>'+_lpEsc(f.t)+'</b><div style="'+mut+'">'+_lpEsc(f.modelo+' · '+f.pn)+'</div><div style="font-size:20px;font-weight:700">'+f.n.toLocaleString()+' '+_lpEsc(_tTp('pz'))+'</div>'+(ver?'':'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"><input id="tpQ'+i+'" type="number" inputmode="numeric" min="1" step="1" max="'+f.n+'" value="'+f.n+'" aria-label="'+_lpEsc(_tTp('cant'))+'" style="'+inp+'"><button type="button" data-c="'+i+'" style="'+bt+'">'+_lpEsc(_tTp('col'))+'</button></div>')+'</div>'; }).join(''):'<div style="'+mut+';padding:8px 0">'+_lpEsc(_tTp('vacio'))+'</div>';
+  h+=filas.length?filas.map(function(f,i){ return '<div style="'+lin+'"><b>'+_lpEsc(f.t)+'</b><div style="'+mut+'">'+_lpEsc((f.et||f.modelo)+' · '+f.pn)+'</div><div style="font-size:20px;font-weight:700">'+f.n.toLocaleString()+' '+_lpEsc(_tTp('pz'))+'</div>'+(ver?'':'<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px"><input id="tpQ'+i+'" type="number" inputmode="numeric" min="1" step="1" max="'+f.n+'" value="'+f.n+'" aria-label="'+_lpEsc(_tTp('cant'))+'" style="'+inp+'"><button type="button" data-c="'+i+'" style="'+bt+'">'+_lpEsc(_tTp('col'))+'</button></div>')+'</div>'; }).join(''):'<div style="'+mut+';padding:8px 0">'+_lpEsc(_tTp('vacio'))+'</div>';
   const ks=Object.keys(gifts).sort();
   if(user.role==='admin'){
     h+='<details'+(c.exists?'':' open')+' style="'+lin+';margin-top:8px"><summary style="cursor:pointer;font-weight:700;font-size:15px">'+_lpEsc(_tTp('iniT'))+'</summary><div style="'+mut+';margin:8px 0">'+_lpEsc(_tTp('iniN'))+'</div>'+(c.exists?'<div style="'+mut+'">'+_lpEsc(_tTp('iniF',{f:new Date(c.data().fecha).toLocaleString(),u:c.data().por||''}))+'</div>':'');
-    h+=ks.length?ks.map(function(k,i){ const g=gifts[k]; return '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0"><span><b>'+_lpEsc(g.modelo)+'</b><br><span style="'+mut+'">'+_lpEsc(g.pn)+' · '+_tpStock(g).toLocaleString()+' '+_lpEsc(_tTp('stock'))+'</span></span><input id="tpI'+i+'" type="number" inputmode="numeric" min="0" step="1" value="'+(ini[k]?Number(ini[k].pend)||0:'')+'" style="'+inp+'"></label>'; }).join('')+'<button type="button" id="tpGua" style="'+bt+';margin-top:8px">'+_lpEsc(_tTp('gua'))+'</button>':'<div>'+_lpEsc(_tTp('noBom'))+'</div>';
+    h+=ks.length?ks.map(function(k,i){ const g=gifts[k]; return '<label style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0"><span style="min-width:0"><b>'+_lpEsc(g.pn)+'</b><br><span style="'+mut+'">'+_lpEsc(g.et)+' · '+_tpStock(g).toLocaleString()+' '+_lpEsc(_tTp('stock'))+'</span></span><input id="tpI'+i+'" type="number" inputmode="numeric" min="0" step="1" value="'+_tpIniDe(ini,k,g,gifts)+'" style="'+inp+'"></label>'; }).join('')+'<button type="button" id="tpGua" style="'+bt+';margin-top:8px">'+_lpEsc(_tTp('gua'))+'</button>':'<div>'+_lpEsc(_tTp('noBom'))+'</div>';
     h+='</details>';
   }
   h+='<button type="button" id="tpCer" style="width:100%;margin-top:12px;padding:12px;border-radius:9px;border:1px solid var(--border,#26345c);background:transparent;color:inherit;font-size:14px;cursor:pointer">'+_lpEsc(_tTp('cer'))+'</button></div>';
@@ -2656,13 +2666,20 @@ async function tpAbrir(){
   o.querySelectorAll('[data-c]').forEach(function(b){ b.onclick=function(){ const i=Number(b.dataset.c); tpColocar(filas[i], Number(o.querySelector('#tpQ'+i).value)); }; });
   const g1=o.querySelector('#tpGua'); if(g1) g1.onclick=function(){ tpGuardarIni(ks.map(function(k,i){ return {k:k,g:gifts[k],v:o.querySelector('#tpI'+i).value.trim()}; })); };
 }
+/* pendiente ya guardado de ese renglón; si se guardó antes por modelo, se suma por N° de parte */
+function _tpIniDe(ini,k,g,gifts){
+  if(ini[k]) return Number(ini[k].pend)||0;
+  if(Object.keys(gifts).filter(function(x){ return gifts[x].pn===g.pn; }).length>1) return '';
+  const v=Object.keys(ini).filter(function(x){ return ini[x].pn===g.pn; });
+  return v.length?v.reduce(function(a,x){ return a+(Number(ini[x].pend)||0); },0):'';
+}
 function tpCerrar(){ const x=document.getElementById('tpOv'); if(x) x.remove(); }
 window.tpAbrir=tpAbrir;
 async function tpGuardarIni(l){
   if(_tpBusy || !user || user.role!=='admin') return;
   if(l.some(function(x){ return !/^\d+$/.test(x.v); })){ alert(_tTp('malI')); return; }
-  const ex=l.filter(function(x){ return Number(x.v)>_tpStock(x.g); })[0]; if(ex){ alert(_tTp('exc',{pn:ex.g.pn,n:_tpStock(ex.g).toLocaleString()})); return; }
-  if(!confirm(_tTp('confI')+'\n\n'+l.map(function(x){ return x.g.modelo+' · '+x.g.pn+': '+Number(x.v).toLocaleString(); }).join('\n'))) return;
+  const ex=l.filter(function(x){ return l.reduce(function(a,y){ return a+(y.g.pn===x.g.pn?Number(y.v):0); },0)>_tpStock(x.g); })[0]; if(ex){ alert(_tTp('exc',{pn:ex.g.pn,n:_tpStock(ex.g).toLocaleString()})); return; }
+  if(!confirm(_tTp('confI')+'\n\n'+l.map(function(x){ return x.g.pn+' · '+x.g.et+': '+Number(x.v).toLocaleString(); }).join('\n'))) return;
   _tpBusy=true;
   try{
     const ini={}; l.forEach(function(x){ ini[x.k]=Object.assign({},x.g,{qty:Number(x.v),pend:Number(x.v)}); });
@@ -2676,10 +2693,12 @@ async function tpColocar(f,q){
   if(!Number.isInteger(q) || q<1 || q>f.n){ alert(_tTp('malQ',{n:f.n.toLocaleString()})); return; }
   _tpBusy=true;
   try{
-    const plan=await planComponentesMedio({desc:'GIFT BOX (TOP)'}, q, f.modelo, 'solo');
+    let mod=f.modelo;
+    if(f.ini){ const G=await _tpGifts(), g=G[f.ini]||Object.keys(G).map(function(k){ return G[k]; }).filter(function(x){ return x.pn===f.pn && (x.et===f.modelo || G[_tpClave(f.pn,'')]===x); })[0]; if(g) mod=g.modelo; }   // modelo vigente del BOM para ese código
+    const plan=await planComponentesMedio({desc:'GIFT BOX (TOP)'}, q, mod, 'solo');
     if(!plan.comps.length || plan.tpFallo){ alert(_tTp('noPad')+'\n- '+plan.problemas.join('\n- ')); return; }
-    if(!confirm(_tTp('conf',{o:f.t+' · '+f.modelo,q:q.toLocaleString(),l:plan.comps.map(function(c){ return c.it.pn+' · '+c.it.desc+'   -'+c.aplicado.toLocaleString()+'   ('+c.antes.toLocaleString()+' → '+(c.antes-c.aplicado).toLocaleString()+')'+(c.faltante>0?' '+_tTp('falta',{n:c.faltante.toLocaleString()}):''); }).join('\n')}))) return;
-    const FV=firebase.firestore.FieldValue, iso=new Date().toISOString(), refTxt='TOP PAD COLOCADO · '+(f.pal||'CONTEO INICIAL · '+f.modelo);
+    if(!confirm(_tTp('conf',{o:f.t+' · '+(f.et?f.pn+' · '+f.et:f.modelo),q:q.toLocaleString(),l:plan.comps.map(function(c){ return c.it.pn+' · '+c.it.desc+'   -'+c.aplicado.toLocaleString()+'   ('+c.antes.toLocaleString()+' → '+(c.antes-c.aplicado).toLocaleString()+')'+(c.faltante>0?' '+_tTp('falta',{n:c.faltante.toLocaleString()}):''); }).join('\n')}))) return;
+    const FV=firebase.firestore.FieldValue, iso=new Date().toISOString(), refTxt='TOP PAD COLOCADO · '+(f.pal||'CONTEO INICIAL · '+(f.et?f.pn+' · '+f.et:f.modelo));
     const src=f.pal?db.collection('pallets_medio').doc(f.pal):db.collection('ims_config').doc(TP_DOC);
     const cs=plan.comps.map(function(c){ return {it:c.it, inv:db.collection('planta4_inventario').doc(c.it._docId||getDocId(c.it.pn,c.it.desc)), mov:db.collection('planta4_movimientos').doc()}; });
     await db.runTransaction(async function(tx){
