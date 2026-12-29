@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261228b";
+var APP_VERSION = "20261229a";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -2826,8 +2826,11 @@ async function doMovInner() {
     envioVC = {vc:vc, base:baseVC, qty:qty};
   }
   if (scanPallet && movTipo==='E' && ref.toUpperCase()===scanPallet.id.toUpperCase()) {
-    const candL = (qty===scanPallet.qty) ? buscarEntradaManual(item.pn,qty,item.desc) : null;
-    if (candL && confirm(txtLigar(candL,scanPallet.id,qty))) {
+    const candL = (qty===scanPallet.qty && !scanPallet.noLig) ? buscarEntradaManual(item.pn,qty,item.desc) : null;
+    const rL = candL ? await preguntaLigar(candL,scanPallet.id,qty,item) : 'SUMAR';   // si ya se contestó al escanear no se pregunta otra vez
+    if (candL && _palG) _palEspera('gua');
+    if (!rL) { limpiarFormMov(); _avisoE(_tPal('can')); return; }
+    if (rL==='LIGAR') {
       await ligarPallet(candL,scanPallet.id);
       if (_palG) { _palG.ok=true; _palG.lig=true; _palG.av.push(_tPal('lig')); }
       limpiarFormMov();
@@ -3517,7 +3520,16 @@ function limpiarFormMov(){ try{ scanPallet=null; selIdx=null; document.getElemen
 function buscarEntradaManual(pn,q,desc){
   const pnS=String(pn||'').trim().toUpperCase(), nD=x=>String(x||'').toUpperCase().replace(/[^A-Z0-9]/g,''), dS=nD(desc);
   // [2026-12-03] si se conoce la descripción, la entrada manual debe ser de ESA línea (mismo código, otra descripción = otra línea)
-  return (typeof movs!=='undefined'?movs:[]).find(m=>(m.tipo==='E'||m.tipo==='IN') && String(m.pn||'').trim().toUpperCase()===pnS && (!dS || !m.desc || nD(m.desc)===dS || nD(m.desc).includes(dS) || dS.includes(nD(m.desc))) && Number(m.qty)===Number(q) && !(m.ref||m.referencia) && (Date.now()-new Date(m.fecha).getTime())<3*864e5);
+  // [2026-12-29] LIGAR-SIN-ANULADAS: una entrada que ya se quitó con un AJUSTE posterior de la misma cantidad no se propone para ligar
+  // (el pallet quedaría recibido con stock 0). Cada ajuste "-" quita la entrada más reciente; un ajuste "+" igual la regresa.
+  const L=(typeof movs!=='undefined'?movs:[]).filter(m=>String(m.pn||'').trim().toUpperCase()===pnS && (!dS || !m.desc || nD(m.desc)===dS || nD(m.desc).includes(dS) || dS.includes(nD(m.desc))) && Number(m.qty)===Number(q) && (Date.now()-new Date(m.fecha).getTime())<3*864e5)
+    .sort((a,b)=>new Date(a.fecha)-new Date(b.fecha));
+  const vivas=[], quitadas=[];
+  L.forEach(m=>{
+    if(m.tipo==='E'||m.tipo==='IN') vivas.push(m);
+    else if(m.tipo==='A' && m.origen!=='REVERSION'){ if(m.signo==='-'){ if(vivas.length) quitadas.push(vivas.pop()); } else if(quitadas.length) vivas.push(quitadas.pop()); }
+  });
+  return vivas.reverse().find(m=>!(m.ref||m.referencia));
 }
 // Liga un pallet a una entrada manual que ya existe, SIN sumar de nuevo al stock
 async function ligarPallet(cand,id){
@@ -3541,7 +3553,20 @@ async function ligarPallet(cand,id){
     }
   }catch(e){ console.error('ligar→descontarP3',e); }
 }
-function txtLigar(cand,id,q){ return 'Ya existe una entrada MANUAL de '+Number(q).toLocaleString()+' pzas de '+cand.pn+' ('+new Date(cand.fecha).toLocaleString()+') sin etiqueta.\n\n¿Ligar el pallet '+id+' a esa entrada SIN sumar de nuevo?\n\nAceptar = ligar sin sumar\nCancelar = dar entrada nueva (se suma al stock)'; }
+// [2026-12-29] Pregunta con botones claros (antes: Aceptar = no suma, Cancelar = suma). Devuelve 'SUMAR', 'LIGAR' o ''
+const TXT_LIG={
+  es:{t:'Ya hay una entrada manual igual',d:'{q} pzas · {f} · {u} · sin etiqueta',s:'Stock actual: {s}',p:'¿Es este mismo material?',l:'🔗 Sí, es el mismo: LIGAR (no suma)',n:'➕ No, es otro: SUMAR AL STOCK',c:'Cancelar (no registrar nada)'},
+  en:{t:'There is already an identical manual entry',d:'{q} pcs · {f} · {u} · no label',s:'Current stock: {s}',p:'Is it this same material?',l:'🔗 Yes, same material: LINK (does not add)',n:'➕ No, different: ADD TO STOCK',c:'Cancel (record nothing)'},
+  ko:{t:'동일한 수동 입고가 이미 있습니다',d:'{q}개 · {f} · {u} · 라벨 없음',s:'현재 재고: {s}',p:'같은 자재입니까?',l:'🔗 예, 같은 자재: 연결 (재고 추가 안 함)',n:'➕ 아니요, 다른 자재: 재고에 추가',c:'취소 (기록 안 함)'}
+};
+function preguntaLigar(cand,id,q,item){
+  const L=TXT_LIG[IMS_LANG]||TXT_LIG.es;
+  return new Promise(function(ok){
+    const f=function(v){ return function(){ _palCerrar(); ok(v); }; };
+    _palCaja('#ffb84d',L.t,[{t:cand.pn+' · '+(cand.desc||''),b:1,g:19},{t:id},{t:L.d.replace('{q}',Number(q).toLocaleString()).replace('{f}',new Date(cand.fecha).toLocaleString()).replace('{u}',cand.user||cand.usuario||'—')},item?{t:L.s.replace('{s}',(parseFloat(item.actual)||0).toLocaleString()),b:1}:null,{t:L.p,b:1,g:18}],
+      [{t:L.n,p:1,f:f('SUMAR')},{t:L.l,p:1,f:f('LIGAR')},{t:L.c,f:f('')}]);
+  });
+}
 /* MANUAL BUNDLE (instructivo) no se recibe en P4: se bloquea al escanear su etiqueta */
 const TXT_MAN = {
   es:'⛔ El pallet {id} es un MANUAL BUNDLE (instructivo).\n\nNO se recibe en IMS P4. No se registró ninguna entrada.',
@@ -3580,8 +3605,12 @@ async function aplicarPallet(parts){
     if(d && !d.exists && _faltaP3(id,null)){ limpiarFormMov(); _palNo(id,_msgFaltaP3(id,null)); return; }
     // ¿Ya se dio entrada manual a este pallet (misma parte y cantidad, sin etiqueta)? Ligarlo SIN sumar otra vez
     const cand=buscarEntradaManual(parts[0],q,parts[1]);
-    if(cand && confirm(txtLigar(cand,id,q))){
-      ligando=true; await ligarPallet(cand,id);
+    const rL=cand ? await preguntaLigar(cand,id,q,items[selIdx]) : 'SUMAR';
+    if(scanPallet!==mio) return;
+    if(!rL){ limpiarFormMov(); _palNo(id,_tPal('can')); return; }
+    if(cand && rL==='SUMAR') mio.noLig=true;
+    if(rL==='LIGAR'){
+      _palEspera('gua'); ligando=true; await ligarPallet(cand,id);
       limpiarFormMov();
       _palFin({ok:true,lig:true,id:id,pn:parts[0],desc:parts[1]||'',qty:q,av:[_tPal('lig')]}); return;
     }
