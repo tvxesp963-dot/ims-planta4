@@ -11,7 +11,7 @@
 /* ===== CONTROL DE VERSION (evita que celulares/laptops se queden con version vieja en cache) =====
    Cada vez que subas un index.html actualizado, cambia este numero (ej: 20260711).
    El sistema detecta el cambio y recarga automaticamente la version nueva. */
-var APP_VERSION = "20261230a";
+var APP_VERSION = "20261230b";
 (function(){
   try{
     var key = 'ims_p4_version';
@@ -1178,7 +1178,7 @@ let _reclamoTs=''; // marca de tiempo de la recepción en curso: identifica el m
 window.addEventListener('offline',function(){ try{ toast(_tNet('offShort'),'err'); }catch(e){} });
 
 /* Stock + historial en UNA sola operación atómica (todo o nada), con tiempo límite y sin duplicar al reintentar */
-async function pushMov(mov, delta, hItem) {
+async function pushMov(mov, delta, hItem, extraV) {   // extraV: V que sale en el mismo guardado (traslado automático a VC)
   if (!db) return {ok:false, err:'Sin conexión a Firebase'};
   const movItem = items.find(i=>i.pn===mov.pn && i.desc===mov.desc);
   if (!movItem) return {ok:false, err:'No se encontró la parte exacta ('+mov.pn+' · '+mov.desc+')'};
@@ -1196,6 +1196,8 @@ async function pushMov(mov, delta, hItem) {
   const movRef = (mov.pallet && mov.rts)
     ? db.collection('planta4_movimientos').doc(('mp_'+mov.pallet+'_'+mov.rts+'_'+mov.tipo+'_'+_id).replace(/[\/\s.#\[\]]/g,'_').slice(0,500))
     : db.collection('planta4_movimientos').doc();
+  const vRef = extraV ? db.collection('planta4_inventario').doc(extraV.it._docId||getDocId(extraV.it.pn,extraV.it.desc)) : null;
+  const vMovRef = extraV ? db.collection('planta4_movimientos').doc(movRef.id.slice(0,480)+'_V') : null;
   const trabajo = db.runTransaction(async function(tx){
     const ex = await tx.get(movRef);
     if (ex.exists) return {ok:true, ya:true};   // ya se había guardado (reintento): no se suma otra vez
@@ -1207,11 +1209,21 @@ async function pushMov(mov, delta, hItem) {
       const ap = Math.min(delta.cap, Math.max(0, srv)); dAct = -ap;
       upd.actual = FV.increment(dAct); mov.faltante = delta.cap - ap;
     } else if (dAct < 0 && srv + dAct < 0) throw new Error('__NEG__'+srv);
+    let sV;
+    if (extraV) {
+      const vs = await tx.get(vRef); sV = (vs.exists ? (parseFloat(vs.data().actual)||0) : 0) - extraV.qty;
+      if (sV < 0) throw new Error(_tvca().cambio);   // alguien usó la V mientras se confirmaba: no se guarda nada
+    }
     mov.stock = srv + dAct;
     tx.update(invRef, upd);
     tx.set(movRef, mov);
-    return {ok:true, stock: srv + dAct, aplicado: -dAct};
-  }).then(function(r){ if (r.ok && r.stock!==undefined) movItem.actual = r.stock; return r; })
+    if (extraV) {
+      extraV.mov.stock = sV;
+      tx.update(vRef, {actual:FV.increment(-extraV.qty), historial:FV.arrayUnion(extraV.hItem)});
+      tx.set(vMovRef, extraV.mov);
+    }
+    return {ok:true, stock: srv + dAct, aplicado: -dAct, stockV: sV};
+  }).then(function(r){ if (r.ok && r.stock!==undefined) movItem.actual = r.stock; if (r.ok && r.stockV!==undefined) extraV.it.actual = r.stockV; return r; })
     .catch(function(e){ console.error('pushMov:', e); const m=(e&&e.message)?e.message:String(e); if (m.indexOf('__NEG__')===0) return {ok:false, neg:true, err:_negTxtGuardar(m.slice(7))}; return {ok:false, err:'No se pudo guardar: '+m}; });
   return await _conTiempo(trabajo, 15000, {ok:false, timeout:true, err:_tNet('tout')});
 }
@@ -1477,7 +1489,7 @@ const TXT_VC = {
   es:{
     pregVC:'¿A qué máquina se envía esta V?\n1 = VC1 (Top)\n2 = VC2 (Bottom)',
     envio:function(vc,pn,desc,qty,a,rpn,pend){return '🔄 ENVÍO A RANURADO · '+vc+'\n\n➖ SALE de IMS P4:\n   '+pn+' · '+desc+'   -'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a-qty).toLocaleString()+')\n\n➡️ QUEDA EN TRASLADO a '+vc+':   +'+qty.toLocaleString()+'   (pendiente '+pend.toLocaleString()+' → '+(pend+qty).toLocaleString()+')\n   Regresa como '+rpn+' cuando se reciba el pallet de '+vc+'.\n\n¿Confirmar?';},
-    recep:function(id,vc,pn,desc,qty,a,vpn,usa,pend,aviso){return '🔄 RECEPCIÓN DE RANURADO (V → R)\nPallet: '+id+'  ·  '+vc+'\n\n➕ ENTRA:\n   '+pn+' · '+desc+'   +'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a+qty).toLocaleString()+')\n\n➖ SALE DEL TRASLADO a '+vc+':\n   '+vpn+'   -'+usa.toLocaleString()+'   (pendiente '+pend.toLocaleString()+' → '+(pend-usa).toLocaleString()+')\n'+(aviso?'\n⚠️ AVISO:\n - '+aviso+'\n':'')+'\n✋ NO se toca ningún otro material.\n\n¿Confirmar? (Cancelar = no se registra nada y el pallet sigue PENDIENTE)';},
+    recep:function(id,vc,pn,desc,qty,a,vpn,usa,pend,aviso,auto){return '🔄 RECEPCIÓN DE RANURADO (V → R)\nPallet: '+id+'  ·  '+vc+'\n\n➕ ENTRA:\n   '+pn+' · '+desc+'   +'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a+qty).toLocaleString()+')\n\n➖ SALE DEL TRASLADO a '+vc+':\n   '+vpn+'   -'+usa.toLocaleString()+'   (pendiente '+pend.toLocaleString()+' → '+(pend-usa).toLocaleString()+')\n'+(auto||'')+(aviso?'\n⚠️ AVISO:\n - '+aviso+'\n':'')+'\n✋ NO se toca ningún otro material.\n\n¿Confirmar? (Cancelar = no se registra nada y el pallet sigue PENDIENTE)';},
     avisoExc:function(vc,qty,pend){return 'Se reciben '+qty.toLocaleString()+' pzs R pero solo hay '+pend.toLocaleString()+' V en traslado a '+vc+' (diferencia '+(qty-pend).toLocaleString()+'). Revisa que el envío de V a '+vc+' esté capturado.';},
     btn:'🔄 V en VC (ranurado pendiente)', titulo:'🔄 V en VC · ranurado', vacio:'No hay movimientos de ranurado todavía.',
     env:'Enviadas', rec:'Recibidas (R)', mer:'Merma', pen:'Pendiente', cerrar:'Cerrar → merma', cerrarX:'Cerrar',
@@ -1487,7 +1499,7 @@ const TXT_VC = {
   en:{
     pregVC:'Which machine is this V being sent to?\n1 = VC1 (Top)\n2 = VC2 (Bottom)',
     envio:function(vc,pn,desc,qty,a,rpn,pend){return '🔄 SEND TO SLOTTING · '+vc+'\n\n➖ LEAVES IMS P4:\n   '+pn+' · '+desc+'   -'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a-qty).toLocaleString()+')\n\n➡️ STAYS IN TRANSFER to '+vc+':   +'+qty.toLocaleString()+'   (pending '+pend.toLocaleString()+' → '+(pend+qty).toLocaleString()+')\n   Comes back as '+rpn+' when the '+vc+' pallet is received.\n\nConfirm?';},
-    recep:function(id,vc,pn,desc,qty,a,vpn,usa,pend,aviso){return '🔄 SLOTTING RECEIPT (V → R)\nPallet: '+id+'  ·  '+vc+'\n\n➕ IN:\n   '+pn+' · '+desc+'   +'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a+qty).toLocaleString()+')\n\n➖ OUT OF TRANSFER to '+vc+':\n   '+vpn+'   -'+usa.toLocaleString()+'   (pending '+pend.toLocaleString()+' → '+(pend-usa).toLocaleString()+')\n'+(aviso?'\n⚠️ WARNING:\n - '+aviso+'\n':'')+'\n✋ No other material is touched.\n\nConfirm? (Cancel = nothing is recorded and the pallet stays PENDING)';},
+    recep:function(id,vc,pn,desc,qty,a,vpn,usa,pend,aviso,auto){return '🔄 SLOTTING RECEIPT (V → R)\nPallet: '+id+'  ·  '+vc+'\n\n➕ IN:\n   '+pn+' · '+desc+'   +'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a+qty).toLocaleString()+')\n\n➖ OUT OF TRANSFER to '+vc+':\n   '+vpn+'   -'+usa.toLocaleString()+'   (pending '+pend.toLocaleString()+' → '+(pend-usa).toLocaleString()+')\n'+(auto||'')+(aviso?'\n⚠️ WARNING:\n - '+aviso+'\n':'')+'\n✋ No other material is touched.\n\nConfirm? (Cancel = nothing is recorded and the pallet stays PENDING)';},
     avisoExc:function(vc,qty,pend){return 'Receiving '+qty.toLocaleString()+' R pcs but only '+pend.toLocaleString()+' V are in transfer to '+vc+' (difference '+(qty-pend).toLocaleString()+'). Check that the V shipment to '+vc+' was recorded.';},
     btn:'🔄 V in VC (slotting pending)', titulo:'🔄 V in VC · slotting', vacio:'No slotting movements yet.',
     env:'Sent', rec:'Received (R)', mer:'Scrap', pen:'Pending', cerrar:'Close → scrap', cerrarX:'Close',
@@ -1497,7 +1509,7 @@ const TXT_VC = {
   ko:{
     pregVC:'이 V를 어느 설비로 보냅니까?\n1 = VC1 (Top)\n2 = VC2 (Bottom)',
     envio:function(vc,pn,desc,qty,a,rpn,pend){return '🔄 슬롯 가공 출고 · '+vc+'\n\n➖ IMS P4 출고:\n   '+pn+' · '+desc+'   -'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a-qty).toLocaleString()+')\n\n➡️ '+vc+' 이동 중:   +'+qty.toLocaleString()+'   (대기 '+pend.toLocaleString()+' → '+(pend+qty).toLocaleString()+')\n   '+vc+' 팔레트 입고 시 '+rpn+'(으)로 돌아옵니다.\n\n확인하시겠습니까?';},
-    recep:function(id,vc,pn,desc,qty,a,vpn,usa,pend,aviso){return '🔄 슬롯 가공 입고 (V → R)\n팔레트: '+id+'  ·  '+vc+'\n\n➕ 입고:\n   '+pn+' · '+desc+'   +'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a+qty).toLocaleString()+')\n\n➖ '+vc+' 이동분 차감:\n   '+vpn+'   -'+usa.toLocaleString()+'   (대기 '+pend.toLocaleString()+' → '+(pend-usa).toLocaleString()+')\n'+(aviso?'\n⚠️ 경고:\n - '+aviso+'\n':'')+'\n✋ 다른 자재는 변경되지 않습니다.\n\n확인하시겠습니까? (취소 = 아무것도 기록되지 않으며 팔레트는 대기 상태 유지)';},
+    recep:function(id,vc,pn,desc,qty,a,vpn,usa,pend,aviso,auto){return '🔄 슬롯 가공 입고 (V → R)\n팔레트: '+id+'  ·  '+vc+'\n\n➕ 입고:\n   '+pn+' · '+desc+'   +'+qty.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a+qty).toLocaleString()+')\n\n➖ '+vc+' 이동분 차감:\n   '+vpn+'   -'+usa.toLocaleString()+'   (대기 '+pend.toLocaleString()+' → '+(pend-usa).toLocaleString()+')\n'+(auto||'')+(aviso?'\n⚠️ 경고:\n - '+aviso+'\n':'')+'\n✋ 다른 자재는 변경되지 않습니다.\n\n확인하시겠습니까? (취소 = 아무것도 기록되지 않으며 팔레트는 대기 상태 유지)';},
     avisoExc:function(vc,qty,pend){return 'R '+qty.toLocaleString()+'개를 입고하지만 '+vc+' 이동 중인 V는 '+pend.toLocaleString()+'개뿐입니다 (차이 '+(qty-pend).toLocaleString()+'). '+vc+'로의 V 출고가 입력되었는지 확인하세요.';},
     btn:'🔄 VC 내 V (슬롯 대기)', titulo:'🔄 VC 내 V · 슬롯 가공', vacio:'아직 슬롯 가공 이동이 없습니다.',
     env:'출고', rec:'입고 (R)', mer:'폐기', pen:'대기', cerrar:'마감 → 폐기', cerrarX:'마감',
@@ -1505,6 +1517,20 @@ const TXT_VC = {
     ok:'✅ 슬롯 가공 폐기 기록됨', fail:'❌ 폐기를 기록하지 못했습니다: '
   }
 };
+/* [2026-12-30] TRASLADO AUTOMÁTICO: si llega la R y no se capturó el envío de su V a VC, el sistema descuenta aquí la V que falta
+   (misma pieza Top/Bottom). La R, la V y el saldo de VC se guardan juntos: o se registra todo o nada. La V nunca queda negativa. */
+const TXT_VCA = {
+  es:{ sale:function(vc,pn,desc,n,a){return '\n➖ SALE DEL ALMACÉN (traslado automático a '+vc+', no se había capturado):\n   '+pn+' · '+desc+'   -'+n.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a-n).toLocaleString()+')\n';},
+       falta:function(pn,desc,n){return 'Faltan '+n.toLocaleString()+' V sin registrar de '+pn+' · '+desc+'. No hagas Traslado por esas piezas: ya regresaron como R. Avisa al administrador para revisar el conteo.';},
+       err:'No se pudo revisar la V en VC (red o permisos). No se registró nada; el pallet sigue PENDIENTE. Escanéalo de nuevo.', cambio:'El stock de la V cambió mientras confirmabas.', ref:'TRASLADO AUTOMÁTICO A ', tag:'🔄 Traslado automático' },
+  en:{ sale:function(vc,pn,desc,n,a){return '\n➖ LEAVES THE WAREHOUSE (automatic transfer to '+vc+', it had not been recorded):\n   '+pn+' · '+desc+'   -'+n.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a-n).toLocaleString()+')\n';},
+       falta:function(pn,desc,n){return n.toLocaleString()+' V pcs of '+pn+' · '+desc+' were never recorded. Do not make a Transfer for them: they already came back as R. Tell the administrator to review the count.';},
+       err:'Could not check the V in VC (network or permissions). Nothing was recorded; the pallet is still PENDING. Scan it again.', cambio:'The V stock changed while you were confirming.', ref:'AUTOMATIC TRANSFER TO ', tag:'🔄 Automatic transfer' },
+  ko:{ sale:function(vc,pn,desc,n,a){return '\n➖ 창고 출고 ('+vc+' 자동 이동, 입력되지 않았음):\n   '+pn+' · '+desc+'   -'+n.toLocaleString()+'   ('+a.toLocaleString()+' → '+(a-n).toLocaleString()+')\n';},
+       falta:function(pn,desc,n){return pn+' · '+desc+' V '+n.toLocaleString()+'개가 등록되지 않았습니다. 이미 R로 입고되었으므로 이 수량은 이동 처리하지 마세요. 관리자에게 재고 확인을 요청하세요.';},
+       err:'VC 내 V를 확인할 수 없습니다(네트워크 또는 권한). 기록된 내용이 없으며 팔레트는 대기 상태입니다. 다시 스캔하세요.', cambio:'확인하는 동안 V 재고가 변경되었습니다.', ref:'자동 이동 ', tag:'🔄 자동 이동' }
+};
+function _tvca(){ return TXT_VCA[IMS_LANG] || TXT_VCA.es; }
 function _tvc(){ return TXT_VC[IMS_LANG] || TXT_VC.es; }
 /* [2026-12-30] REGLA: mismo número de parte con OTRA descripción = OTRO material. En ranurado, Top y Bottom pueden compartir código
    (ej. GH69-47332V) y llevan su pendiente, su recepción y su merma POR SEPARADO.
@@ -2883,16 +2909,25 @@ async function doMovInner() {
       const baseR = vcBase(item.pn), piezaR = vcPieza(item.desc) || (vcRec==='VC2'?'BOTTOM':'TOP');
       if (!vcConfirmarDup(baseR, piezaR)) { await liberarPallet(palletInfo.id); scanPallet=null; limpiarFormMov(); _avisoE('Recepción cancelada: el pallet sigue PENDIENTE'); return; }
       const vItemR = vcLinea(baseR,'V',piezaR);
-      let pendR = 0;
-      try { pendR = await vcPendiente(vcRec, baseR, piezaR); } catch(e) { console.error(e); }
-      const usaR = Math.min(qty, pendR);
-      const avisoR = (qty > pendR) ? Lvc.avisoExc(vcRec, qty, pendR) : '';
+      const La = _tvca(); let pendR = 0, vStock = 0;
+      try {   // sin este dato no se puede saber cuánta V falta descontar: si falla, no se registra nada
+        pendR = await _conTiempo(vcPendiente(vcRec, baseR, piezaR), 10000, null);
+        if (pendR === null) throw new Error('timeout');
+        if (vItemR && qty > pendR) {
+          const sv = await _conTiempo(db.collection('planta4_inventario').doc(vItemR._docId||getDocId(vItemR.pn,vItemR.desc)).get(), 8000, null);
+          if (!sv) throw new Error('timeout');
+          vStock = sv.exists ? Math.max(0, parseFloat(sv.data().actual)||0) : 0;
+        }
+      } catch(e) { console.error(e); await liberarPallet(palletInfo.id); limpiarFormMov(); _avisoE(La.err); return; }
+      const usaR = Math.min(qty, pendR), autoV = Math.min(qty-usaR, vStock), faltaV = qty-usaR-autoV;
+      const autoTxt = autoV>0 ? La.sale(vcRec, vItemR.pn, vItemR.desc, autoV, vStock) : '';
+      const avisoR = faltaV>0 ? La.falta(vItemR?vItemR.pn:(baseR+'V'), vItemR?vItemR.desc:piezaR, faltaV) : '';
       planMedio = {aplica:false, comps:[], problemas:[], modelo:palletInfo.modelo};
-      if (!confirm(Lvc.recep(palletInfo.id, vcRec, item.pn, item.desc, qty, parseFloat(item.actual)||0, vItemR ? (vItemR.pn+' · '+vItemR.desc) : (baseR+'V'), usaR, pendR, avisoR))) {
+      if (!confirm(Lvc.recep(palletInfo.id, vcRec, item.pn, item.desc, qty, parseFloat(item.actual)||0, vItemR ? (vItemR.pn+' · '+vItemR.desc) : (baseR+'V'), usaR, pendR, avisoR, autoTxt))) {
         await liberarPallet(palletInfo.id); scanPallet=null; limpiarFormMov();
         _avisoE('Recepción cancelada: el pallet sigue PENDIENTE'); return;
       }
-      recepVC = {vc:vcRec, base:baseR, pieza:piezaR, qty:usaR};
+      recepVC = {vc:vcRec, base:baseR, pieza:piezaR, qty:usaR+autoV, auto:autoV>0?{it:vItemR, qty:autoV}:null, aviso:avisoR};
     } else {
     planMedio = rc.reRecepcion ? {aplica:false, comps:[], problemas:[], modelo:palletInfo.modelo} : await planComponentesMedio(item, qty, palletInfo.modelo, _tpResp==='SIN'?'sin':'');
     if (_tpResp==='SIN') planMedio.sinTP = true;
@@ -2927,9 +2962,18 @@ async function doMovInner() {
   else if (claveManualOk) { mov.origen='MANUAL'; mov.autorizado=true; }
   if (envioVC) { mov.origen='ENVIO_VC'; mov.vcTipo='ENVIO'; mov.vc=envioVC.vc; mov.vcKey=envioVC.vc+'|'+envioVC.base; mov.vcPieza=envioVC.pieza; mov.vcQty=envioVC.qty; mov.loc=envioVC.vc; mov.ref=(ref?ref+' · ':'')+'TRASLADO A '+envioVC.vc; }
   if (recepVC) { mov.vcTipo='RECIBO'; mov.vc=recepVC.vc; mov.vcKey=recepVC.vc+'|'+recepVC.base; mov.vcPieza=recepVC.pieza; mov.vcQty=recepVC.qty; }
+  let extraV = null;
+  if (recepVC && recepVC.auto) {
+    const v = recepVC.auto.it, qV = recepVC.auto.qty, refV = palletInfo.id+' · '+_tvca().ref+recepVC.vc;
+    extraV = {it:v, qty:qV, hItem:{tipo:'T',fecha:mov.fecha,qty:qV,loc:recepVC.vc,user:user.name,ref:refV},
+      mov:{tipo:'T',pn:v.pn,desc:v.desc,familia:v.familia||'',qty:qV,fecha:mov.fecha,user:user.name,ref:refV,loc:recepVC.vc,origen:'ENVIO_VC',auto:true,
+           pallet:palletInfo.id,vcTipo:'ENVIO',vc:recepVC.vc,vcKey:recepVC.vc+'|'+recepVC.base,vcPieza:recepVC.pieza,vcQty:qV}};
+    if (_reclamoTs) extraV.mov.rts = _reclamoTs;
+  }
   movs.unshift(mov);
   saveLocal();
-  const res = await pushMov(mov, delta, hItem);
+  const res = await pushMov(mov, delta, hItem, extraV);
+  if (res.ok && extraV) { if (!extraV.it.historial) extraV.it.historial=[]; extraV.it.historial.push(extraV.hItem); movs.unshift(extraV.mov); saveLocal(); }
   if (!res.ok) {
     // No se guardó: deshacer todo para que no quede un pallet "recibido" sin stock
     item.entradas=antes.entradas; item.salidas=antes.salidas; item.actual=antes.actual; item.ubicacion=antes.ubicacion;
@@ -2942,7 +2986,7 @@ async function doMovInner() {
     return;
   }
   if (_palG) _palG.ok=true;
-  let avisoComp = '';
+  let avisoComp = (recepVC && recepVC.aviso) ? '⚠️ '+recepVC.aviso : '';
   if (planMedio && planMedio.aplica && planMedio.comps.length) avisoComp = await ejecutarComponentesMedio(planMedio, qty, palletInfo.id);
   if (movTipo==='E') await _conTiempo(marcarPalletRecibido(ref),8000);
   let avisoP3 = '';
@@ -3120,7 +3164,7 @@ async function revertirPallet(palletId){
     toast(L.cargando,'info');
     const snap = await db.collection('planta4_movimientos').where('pallet','==',palletId).get();
     const docs = [];
-    snap.forEach(function(d){ const m=d.data(); if ((m.origen==='LINEA'||m.origen==='MEDIO_PROCESO') && !m.revertido) docs.push({ref:d.ref, m:m}); });
+    snap.forEach(function(d){ const m=d.data(); if ((m.origen==='LINEA'||m.origen==='MEDIO_PROCESO'||(m.origen==='ENVIO_VC'&&m.auto)) && !m.revertido) docs.push({ref:d.ref, m:m}); });
     if (!docs.length) { alert(L.nada); return; }
     docs.sort(function(a,b){ return String(a.m.fecha).localeCompare(String(b.m.fecha)); });
     const plan = [], faltan = [], corriendo = {};
@@ -3152,13 +3196,13 @@ async function revertirPallet(palletId){
       const it = p.it, cant = p.esE ? p.qty : p.aplicado, signo = p.esE ? '-' : '+';
       const antes = {entradas:it.entradas, salidas:it.salidas, actual:it.actual};
       if (p.esE) { it.entradas = (parseFloat(it.entradas)||0)-p.qty; it.actual = (parseFloat(it.actual)||0)-p.qty; }
-      else       { it.salidas = (parseFloat(it.salidas)||0)-p.qty;   it.actual = (parseFloat(it.actual)||0)+p.aplicado; }
+      else       { if(p.m.tipo!=='T') it.salidas = (parseFloat(it.salidas)||0)-p.qty;   it.actual = (parseFloat(it.actual)||0)+p.aplicado; }
       const hItem = {tipo:'A', fecha:iso, qty:cant, loc:it.ubicacion||'Almacén', user:user.name, ref:refTxt, signo:signo};
       if (!it.historial) it.historial = [];
       it.historial.push(hItem);
       const mov = {tipo:'A', pn:it.pn, desc:it.desc, familia:it.familia, qty:cant, fecha:iso, user:user.name, ref:refTxt, motivo:motivo, signo:signo, stock:it.actual, loc:it.ubicacion||'Almacén', origen:'REVERSION', pallet:palletId, autorizado:true};
-      if (p.m.vcTipo==='RECIBO') { mov.vcTipo='RECIBO'; mov.vc=p.m.vc; mov.vcKey=p.m.vcKey; mov.vcPieza=vcPiezaMov(p.m); mov.vcQty=-(Number(p.m.vcQty)||0); }
-      const delta = p.esE ? {entradas:-p.qty, salidas:0, actual:-p.qty} : {entradas:0, salidas:-p.qty, actual:p.aplicado};
+      if (p.m.vcTipo==='RECIBO' || p.m.vcTipo==='ENVIO') { mov.vcTipo=p.m.vcTipo; mov.vc=p.m.vc; mov.vcKey=p.m.vcKey; mov.vcPieza=vcPiezaMov(p.m); mov.vcQty=-(Number(p.m.vcQty)||0); }
+      const delta = p.esE ? {entradas:-p.qty, salidas:0, actual:-p.qty} : {entradas:0, salidas:p.m.tipo==='T'?0:-p.qty, actual:p.aplicado};
       movs.unshift(mov); saveLocal();
       const res = await pushMov(mov, delta, hItem);
       if (!res.ok) {
@@ -3736,12 +3780,13 @@ function movHTML(m) {
   let badge='';
   if (m.origen==='LINEA') badge=' · <span style="color:var(--green)">📦 Etiqueta de línea'+((m.planta&&m.planta!=='P4')?' '+m.planta:'')+(m.maq?' '+m.maq:'')+' · '+(m.pallet||'')+'</span>';
   else if (tipoNorm==='E' && /^GH69/i.test(m.pn||'') && !ref) badge=' · <span style="color:var(--red)">⚠️ sin etiqueta de línea</span>';
+  if (m.origen==='ENVIO_VC' && m.auto) badge=' · <span style="color:var(--accent)">'+_tvca().tag+'</span>';
   if (m.revertido) badge+=' · <span style="color:#f5a623">↩ '+_lr().tagRev+'</span>';
   else if (m.origen==='REVERSION') badge+=' · <span style="color:#f5a623">↩ '+_lr().tagReversion+'</span>';
   /* [2026-12-15] Bajo la entrada del pallet se listan los hijos que se descontaron al recibirlo (Sheet, Chip Board, Set Pad, etc.) */
   let hijosHTML='';
   if (m.origen==='LINEA' && m.pallet) {
-    const hs = movs.filter(x => x.origen==='MEDIO_PROCESO' && x.pallet===m.pallet && !x.revertido);
+    const hs = movs.filter(x => (x.origen==='MEDIO_PROCESO'||(x.origen==='ENVIO_VC'&&x.auto)) && x.pallet===m.pallet && !x.revertido);
     const TH = {es:'➖ Hijos descontados',en:'➖ Components deducted',ko:'➖ 차감된 부품'}, TF = {es:'faltó',en:'missing',ko:'부족'};
     const L = (typeof IMS_LANG!=='undefined' && TH[IMS_LANG]) ? IMS_LANG : 'es';
     if (hs.length) hijosHTML = '<div style="margin-top:5px;font-size:11px;color:var(--red);line-height:1.5"><b>'+TH[L]+':</b><br>' + hs.map(x => (x.pn||'')+' · '+(x.desc||'')+'  -'+(Number(x.qty)||0).toLocaleString()+((Number(x.faltante)||0)>0?' <span style="color:#f5a623">('+TF[L]+' '+Number(x.faltante).toLocaleString()+')</span>':'')).join('<br>') + '</div>';
